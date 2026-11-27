@@ -1,0 +1,20 @@
+{
+  "inputs": ["C:/Videos/Inbox"],
+  "output_dir": "C:/Videos/Processed",
+  "manifest": "C:/Videos/Processed/kaizen_manifest.jsonl",
+  "lanes": ["cpu", "gpu"],
+  "cpu_encoder": "libx265",
+  "cpu_preset": "medium",
+  "cpu_crf": 28,
+  "gpu_encoder": "auto",
+  "gpu_preset": "auto",
+  "gpu_quality": 28,
+  "audio_bitrate": "128k",
+  "sample_seconds": 8.0,
+  "target_vmaf": 93.0,
+  "max_adjustments": 2,
+  "dry_run": false,
+  "resume": true,
+  "ffmpeg": "ffmpeg",
+  "ffprobe": "ffprobe"
+}

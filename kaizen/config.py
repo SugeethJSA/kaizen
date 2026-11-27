@@ -1,0 +1,73 @@
+# -*- coding: utf-8 -*-
+"""Configuration for Kaizen V2. Stdlib only."""
+from __future__ import annotations
+
+import json
+from dataclasses import asdict, dataclass, field, fields
+from pathlib import Path
+
+VALID_LANES = {"cpu", "gpu"}
+
+
+@dataclass
+class Config:
+    inputs: list[str] = field(default_factory=list)
+    output_dir: str = "encoded"
+    manifest: str = "kaizen_manifest.jsonl"
+    lanes: list[str] = field(default_factory=lambda: ["cpu", "gpu"])
+
+    cpu_encoder: str = "libx265"
+    cpu_preset: str = "medium"
+    cpu_crf: int = 28          # FFmpeg x265 default; scales differently from x264 CRF 23
+    gpu_encoder: str = "auto"  # auto | hevc_nvenc | hevc_qsv | hevc_videotoolbox
+    gpu_preset: str = "auto"   # auto uses a per-encoder default
+    gpu_quality: int = 28      # CQ / global_quality; VideoToolbox is mapped (see encode.py)
+    audio_bitrate: str = "128k"
+
+    sample_seconds: float = 8.0   # 0 disables sampling/verification
+    target_vmaf: float = 93.0     # 0 disables target loop
+    max_adjustments: int = 2      # at most this many quality steps per task
+
+    dry_run: bool = False
+    resume: bool = True
+    ffmpeg: str = "ffmpeg"
+    ffprobe: str = "ffprobe"
+
+    def __post_init__(self) -> None:
+        if not self.lanes:
+            raise ValueError("lanes must not be empty")
+        bad = set(self.lanes) - VALID_LANES
+        if bad:
+            raise ValueError(f"unknown lane(s): {sorted(bad)}")
+        if not 0 <= self.cpu_crf <= 51:
+            raise ValueError("cpu_crf must be in [0, 51]")
+        if not 0 <= self.gpu_quality <= 51:
+            raise ValueError("gpu_quality must be in [0, 51] (VideoToolbox maps this to q:v)")
+        if self.sample_seconds < 0:
+            raise ValueError("sample_seconds must be >= 0")
+        if not 0 <= self.target_vmaf <= 100:
+            raise ValueError("target_vmaf must be in [0, 100]")
+        if self.max_adjustments < 0:
+            raise ValueError("max_adjustments must be >= 0")
+
+    @classmethod
+    def from_json(cls, path: str | Path) -> "Config":
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
+        known = {f.name for f in fields(cls)}
+        unknown = sorted(set(data) - known)
+        if unknown:
+            raise ValueError(f"unknown config key(s): {unknown}")
+        return cls(**data)
+
+    def to_json(self, path: str | Path) -> None:
+        Path(path).write_text(json.dumps(asdict(self), indent=2) + "\n", encoding="utf-8")
+
+    def overrides(self, **kwargs) -> "Config":
+        current = asdict(self)
+        for key, value in kwargs.items():
+            if value is None:
+                continue
+            if key not in current:
+                raise ValueError(f"unknown override: {key}")
+            current[key] = value
+        return Config(**current)

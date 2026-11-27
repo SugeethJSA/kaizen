@@ -1,0 +1,57 @@
+Kaizen verifier - C:\Users\sugee\Github\SugeethJSA\kaizen
+[PASS] compileall (rc=0)
+--- stderr ---
+[PASS] pytest (rc=0)
+...................                                                      [100%]
+19 passed in 0.20s
+
+--- stderr ---
+[PASS] synthetic source (rc=0)
+--- stderr ---
+[PASS] pipeline smoke (cpu) (rc=0)
+[plan] 1 input(s), 1 task(s), lanes=['cpu'], gpu=None
+[done] cpu: src.mp4 rc=0 vmaf=None ratio=0.7134
+[summary] 1 task(s) in 0.4s
+
+--- stderr ---
+[PASS] output is HEVC (probe rc checked) (rc=0)
+hevc
+
+--- stderr ---
+[PASS] VMAF-enabled encode (rc=0)
+[plan] 1 input(s), 1 task(s), lanes=['cpu'], gpu=None
+[done] cpu: src.mp4 rc=0 vmaf=96.416 ratio=0.7134
+[summary] 1 task(s) in 0.9s
+
+--- stderr ---
+[PASS] VMAF value recorded in manifest (rc=0)
+{
+  "adjustments": 0,
+  "bytes_in": 58055,
+  "bytes_out": 41418,
+  "input": "C:\\Users\\sugee\\AppData\\Local\\Temp\\kaizen_verify_ieinluxe\\src.mp4",
+  "key": "c:\\users\\sugee\\appdata\\local\\temp\\kaizen_verify_ieinluxe\\src.mp4|cpu",
+  "lane": "cpu",
+  "output": "C:\\Users\\sugee\\AppData\\Local\\Temp\\kaizen_verify_ieinluxe\\vmaf_out\\CPU\\src (cpu).mp4",
+  "quality": 28,
+  "returncode": 0,
+  "seconds": 0.384,
+  "size_ratio": 0.7134,
+  "stderr": "",
+  "target_vmaf": 80,
+  "timestamp": "2026-11-27T18:14:26+00:00",
+  "vmaf": 96.416
+}
+[PASS] resume skips completed (rc=0)
+[skip] src.mp4 [cpu] already in manifest
+[plan] 1 input(s), 0 task(s), lanes=['cpu'], gpu=None
+[summary] 0 task(s) in 0.0s
+
+--- stderr ---
+[PASS] dry-run has no side effects (rc=0)
+[plan] 1 input(s), 2 task(s), lanes=['cpu', 'gpu'], gpu=hevc_nvenc
+[dry] cpu: ffmpeg -hide_banner -loglevel error -y -i C:\Users\sugee\AppData\Local\Temp\kaizen_verify_ieinluxe\src.mp4 -map 0:v:0 -map 0:a:0? -map 0:s? -c:v libx265 -preset medium -crf 28 -pix_fmt yuv420p -tag:v hvc1 -c:a aac -b:a 128k -c:s copy C:\Users\sugee\AppData\Local\Temp\kaizen_verify_ieinluxe\dry_out\CPU\src (cpu).mp4
+[dry] gpu: ffmpeg -hide_banner -loglevel error -y -i C:\Users\sugee\AppData\Local\Temp\kaizen_verify_ieinluxe\src.mp4 -map 0:v:0 -map 0:a:0? -map 0:s? -c:v hevc_nvenc -preset p5 -rc vbr -cq 28 -b:v 0 -pix_fmt yuv420p -tag:v hvc1 -c:a aac -b:a 128k -c:s copy C:\Users\sugee\AppData\Local\Temp\kaizen_verify_ieinluxe\dry_out\GPU\src (gpu).mp4
+[summary] 2 task(s) in 0.0s
+
+--- stderr ---
