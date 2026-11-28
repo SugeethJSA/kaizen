@@ -1,0 +1,8 @@
+desktop/bin/
+desktop/obj/
+__pycache__/
+*.pyc
+encoded/
+kaizen-desktop.json
+kaizen-desktop.json.tmp
+kaizen_manifest.jsonl

@@ -35,6 +35,7 @@ def test_improve_quality_direction():
 
 
 def test_select_gpu_encoder(monkeypatch):
+    monkeypatch.setattr(encode, "encoder_usable", lambda *a: True)
     monkeypatch.setattr(encode, "available_encoders", lambda ffmpeg: {"hevc_nvenc"})
     assert encode.select_gpu_encoder("ffmpeg", "auto") == "hevc_nvenc"
     assert encode.select_gpu_encoder("ffmpeg", "hevc_qsv") is None
@@ -132,3 +133,67 @@ def test_cli_main_dry_run(tmp_path):
                "--output", str(tmp_path / "out")])
     assert rc == 0
     assert not (tmp_path / "out").exists()
+
+def test_shared_queue_encodes_each_input_once(monkeypatch, tmp_path):
+    from kaizen import pipeline
+    import threading
+    sources = []
+    for i in range(6):
+        src = tmp_path / f'{i}.mp4'
+        src.write_bytes(b'x')
+        sources.append(str(src))
+    barrier = threading.Barrier(2)
+    first = set()
+    lock = threading.Lock()
+    def fake_process(cfg, source, lane, key):
+        with lock:
+            initial = lane not in first
+            first.add(lane)
+        if initial:
+            barrier.wait(timeout=5)
+        return {'input': source, 'lane': lane, 'key': key, 'returncode': 0}
+    monkeypatch.setattr(pipeline, 'select_gpu_encoder', lambda *a: 'hevc_nvenc')
+    monkeypatch.setattr(pipeline, 'process', fake_process)
+    cfg = Config(inputs=sources + [sources[0]], manifest=str(tmp_path / 'm.jsonl'))
+    results = pipeline.run(cfg)
+    assert len(results) == len(sources)
+    assert {r['input'] for r in results} == set(sources)
+    assert {r['lane'] for r in results} == {'cpu', 'gpu'}
+
+
+def test_resume_across_lanes(monkeypatch, tmp_path):
+    from kaizen import pipeline, manifest
+    src = tmp_path / 'a.mp4'
+    src.write_bytes(b'x')
+    ledger = tmp_path / 'm.jsonl'
+    manifest.append(ledger, {'key': os.path.normcase(os.path.abspath(src)) + '|gpu', 'returncode': 0})
+    assert pipeline.run(Config(inputs=[str(src)], lanes=['cpu'], manifest=str(ledger))) == []
+
+
+def test_gpu_selection_checks_actual_device(monkeypatch):
+    monkeypatch.setattr(encode, 'available_encoders', lambda _: {'hevc_nvenc', 'hevc_qsv'})
+    monkeypatch.setattr(encode, 'encoder_usable', lambda _, encoder: encoder == 'hevc_qsv')
+    assert encode.select_gpu_encoder('ffmpeg', 'auto') == 'hevc_qsv'
+    assert encode.select_gpu_encoder('ffmpeg', 'hevc_nvenc') is None
+
+
+def test_advanced_compression_is_encoder_scoped():
+    cfg = Config(cpu_bframes=8, cpu_lookahead=40, cpu_aq_mode=3,
+                 gpu_bframes=3, gpu_lookahead=24, nvenc_spatial_aq='on',
+                 qsv_adaptive_b='on', gpu_encoder='hevc_qsv')
+    cpu = encode.build_args('in.mp4', 'out.mp4', 'cpu', cfg, 28)
+    assert 'bframes=8:rc-lookahead=40:aq-mode=3' in cpu
+    gpu = encode.build_args('in.mp4', 'out.mp4', 'gpu', cfg, 28)
+    assert '-adaptive_b' in gpu
+    assert '-spatial-aq' not in gpu and '-rc-lookahead' not in gpu
+    nvenc = encode.build_args('in.mp4', 'out.mp4', 'gpu', cfg.overrides(gpu_encoder='hevc_nvenc'), 28)
+    assert '-spatial-aq' in nvenc and '-rc-lookahead' in nvenc
+    assert '-adaptive_b' not in nvenc
+
+
+def test_default_compression_and_audio_copy():
+    args = encode.build_args('in.mp4', 'out.mp4', 'cpu', Config(), 28)
+    assert '-x265-params' not in args and '-bf' not in args
+    args = encode.build_args('in.mp4', 'out.mp4', 'cpu', Config(audio_mode='copy'), 28)
+    assert args[args.index('-c:a') + 1] == 'copy'
+    assert '-b:a' not in args

@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 import json
+import threading
+
+_write_lock = threading.Lock()
 from pathlib import Path
 
 
 def append(path: str | Path, entry: dict) -> None:
     p = Path(path)
     p.parent.mkdir(parents=True, exist_ok=True)
-    with p.open("a", encoding="utf-8") as fh:
+    with _write_lock, p.open("a", encoding="utf-8") as fh:
         fh.write(json.dumps(entry, ensure_ascii=False, sort_keys=True) + "\n")
 
 

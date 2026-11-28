@@ -63,7 +63,7 @@ def main() -> int:
         cfg = write_cfg(tmp, "base", src)
         rc, out = run([sys.executable, "-m", "kaizen", "--config", str(cfg)], env=env)
         report("pipeline smoke (cpu)", rc, out)
-        produced = tmp / "base_out/CPU/src (cpu).mp4"
+        produced = next((tmp / "base_out/CPU").glob("*.mp4"), tmp / "missing.mp4")
         prc, probe_out = run(["ffprobe", "-v", "error", "-select_streams", "v:0",
                               "-show_entries", "stream=codec_name",
                               "-of", "default=nw=1:nk=1", str(produced)])

@@ -1,9 +1,10 @@
 # KAIZEN V2 — evidence-driven video optimisation pipeline
 
-Kaizen reduces large local video collections by encoding each file on two lanes
-at once: a CPU software encode (`libx265`) and a GPU hardware encode
-(`hevc_nvenc` / `hevc_qsv` / `hevc_videotoolbox`, auto-detected from
-`ffmpeg -encoders`). V2 adds the piece V1 lacked: **measured evidence**. When
+Kaizen reduces large local video collections using a shared queue. CPU software
+encoding (`libx265`) and GPU hardware encoding
+(`hevc_nvenc` / `hevc_qsv` / `hevc_videotoolbox`) run concurrently on separate
+videos. Each input is encoded once; the next free worker takes the next video.
+V2 adds the piece V1 lacked: **measured evidence**. When
 sampling is enabled (default), every completed encode writes a JSONL row with
 VMAF, file-size ratio, encode time and exit code. Nothing is claimed without a
 measurement; `vmaf: null` means no measurement was made.
@@ -17,7 +18,7 @@ The original scripts are preserved as copies in [`V1/`](V1/) (hashes in
 copy config.example.json config.json
 # edit inputs / output_dir in config.json
 python -m kaizen --config config.json --dry-run     # inspect exact ffmpeg commands
-python -m kaizen --config config.json               # run both lanes
+python -m kaizen --config config.json               # run CPU and GPU workers
 python -m kaizen --config config.json --lane cpu    # one lane only
 ```
 
@@ -36,7 +37,7 @@ library. `pytest` is only needed for tests.
 | Three near-duplicate PowerShell scripts | One CLI + small stdlib modules |
 | Hard-coded quality, no equivalence check | Sample VMAF check, bounded CRF/CQ adjustment |
 | No record of results | Append-only `kaizen_manifest.jsonl` ledger |
-| Manual re-run risks duplicate work | Resume skips already-completed (input, lane) pairs |
+| Manual re-run risks duplicate work | Resume skips already-completed inputs |
 | No way to inspect before running | `--dry-run` prints exact commands |
 | GPU script must be chosen manually | GPU encoder auto-detected from `ffmpeg -encoders` |
 | macOS script broken | Encoder-specific args incl. VideoToolbox mapping (documented assumption) |

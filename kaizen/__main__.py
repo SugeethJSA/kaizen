@@ -12,6 +12,7 @@ from .pipeline import run as run_pipeline
 
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="kaizen", description="Two-lane video optimisation pipeline")
+    p.add_argument("--gui", action="store_true", help="open the GTK 4/libadwaita desktop app")
     p.add_argument("inputs", nargs="*", help="video files or directories")
     p.add_argument("--config", help="JSON config file (defaults to ./config.json when present)")
     p.add_argument("--output", help="output directory")
@@ -52,6 +53,9 @@ def main(argv: list[str] | None = None) -> int:
         print(f"[config] wrote {args.write_config}")
         return 0
     try:
+        if args.gui:
+            from .gui import launch
+            return launch(cfg)
         run_pipeline(cfg)
     except (ValueError, FileNotFoundError, RuntimeError) as exc:
         print(f"[error] {exc}")

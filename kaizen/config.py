@@ -24,6 +24,25 @@ class Config:
     gpu_quality: int = 28      # CQ / global_quality; VideoToolbox is mapped (see encode.py)
     audio_bitrate: str = "128k"
 
+    cpu_bframes: int = -1      # -1 leaves encoder defaults untouched
+    cpu_lookahead: int = -1
+    cpu_aq_mode: int = -1
+    cpu_aq_strength: float = -1.0
+    cpu_tune: str = "none"
+    cpu_x265_params: str = ""   # expert colon-separated x265 parameters
+    gpu_bframes: int = -1
+    gpu_lookahead: int = -1     # NVENC rc-lookahead only
+    nvenc_spatial_aq: str = "auto"
+    nvenc_temporal_aq: str = "auto"
+    nvenc_aq_strength: int = 8
+    nvenc_multipass: str = "disabled"
+    nvenc_b_ref_mode: str = "auto"
+    qsv_adaptive_i: str = "auto"
+    qsv_adaptive_b: str = "auto"
+    qsv_rdo: str = "auto"
+    gop_size: int = -1
+    audio_mode: str = "aac"
+
     sample_seconds: float = 8.0   # 0 disables sampling/verification
     target_vmaf: float = 93.0     # 0 disables target loop
     max_adjustments: int = 2      # at most this many quality steps per task
@@ -34,8 +53,31 @@ class Config:
     ffprobe: str = "ffprobe"
 
     def __post_init__(self) -> None:
+        for name, low, high in (("cpu_bframes", -1, 16), ("gpu_bframes", -1, 16),
+                                ("cpu_lookahead", -1, 250), ("gpu_lookahead", -1, 250),
+                                ("cpu_aq_mode", -1, 4), ("cpu_aq_strength", -1, 3),
+                                ("nvenc_aq_strength", 1, 15), ("gop_size", -1, 10000)):
+            if not low <= getattr(self, name) <= high:
+                raise ValueError(f"{name} must be between {low} and {high}")
+        for name in ('nvenc_spatial_aq', 'nvenc_temporal_aq', 'qsv_adaptive_i', 'qsv_adaptive_b', 'qsv_rdo'):
+            if getattr(self, name) not in ('auto', 'on', 'off'):
+                raise ValueError(f"invalid {name}")
+        if self.cpu_tune not in ('none', 'grain', 'animation', 'fastdecode', 'zerolatency', 'psnr', 'ssim'):
+            raise ValueError('invalid CPU tune')
+        if self.audio_mode not in ('aac', 'copy', 'none'):
+            raise ValueError('invalid audio mode')
+        if self.nvenc_multipass not in ('disabled', 'qres', 'fullres') or self.nvenc_b_ref_mode not in ('auto', 'disabled', 'each', 'middle'):
+            raise ValueError('invalid NVENC mode')
         if not self.lanes:
             raise ValueError("lanes must not be empty")
+        if len(set(self.lanes)) != len(self.lanes):
+            raise ValueError("lanes must not contain duplicates")
+        if self.cpu_preset not in ("ultrafast", "superfast", "veryfast", "faster", "fast", "medium", "slow", "slower", "veryslow", "placebo"):
+            raise ValueError("invalid CPU preset")
+        if self.gpu_encoder not in ("auto", "hevc_nvenc", "hevc_qsv", "hevc_videotoolbox"):
+            raise ValueError("invalid GPU encoder")
+        if not self.output_dir.strip() or not self.manifest.strip():
+            raise ValueError("output and manifest paths cannot be empty")
         bad = set(self.lanes) - VALID_LANES
         if bad:
             raise ValueError(f"unknown lane(s): {sorted(bad)}")
