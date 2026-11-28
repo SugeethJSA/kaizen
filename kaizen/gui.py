@@ -287,7 +287,7 @@ def launch(cfg, *, test_hook=None):
             sidebar = Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE, valign=Gtk.Align.FILL)
             sidebar.add_css_class('navigation-sidebar')
             nav_rows = {}
-            for name, title in [('queue', 'Videos'), ('destination', 'Destination'), ('tracking', 'Live encoding'), ('settings', 'Settings')]:
+            for name, title in [('queue', 'Videos'), ('destination', 'Destination'), ('tracking', 'Live encoding'), ('settings', 'Settings'), ('capabilities', 'FFmpeg features'), ('workbench', 'FFmpeg workbench')]:
                 nav_row = Gtk.ListBoxRow()
                 nav_row.set_child(Gtk.Label(label=title, xalign=0))
                 nav_row.page_name = name
@@ -306,6 +306,11 @@ def launch(cfg, *, test_hook=None):
             body.append(sidebar)
             body.append(Gtk.Separator(orientation=Gtk.Orientation.VERTICAL))
             body.append(stack)
+            from .workbench import build_workbench
+            workbench, self.workbench_state = build_workbench(cfg.ffmpeg)
+            stack.add_titled(workbench, 'workbench', 'FFmpeg workbench')
+            from .catalog_ui import build_catalog
+            stack.add_titled(build_catalog(cfg.ffmpeg), 'capabilities', 'FFmpeg features')
             self.stack = stack
             dest_clamp = Adw.Clamp(maximum_size=800)
             dest_clamp.set_child(destination_page)
@@ -596,9 +601,9 @@ def launch(cfg, *, test_hook=None):
             return True
 
         def close_requested(self, *_):
-            if self.busy:
+            if self.busy or self.workbench_state['busy']:
                 self.status.set_text('Encoding is still running. Keep this window open until jobs finish.')
-            return self.busy
+            return self.busy or self.workbench_state['busy']
 
     app = Application()
     if test_hook is not None:
