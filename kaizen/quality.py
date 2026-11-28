@@ -26,6 +26,8 @@ def measure_vmaf(cfg, source: str, encoded: str, start: float, duration: float) 
     The sample was made with input-side -ss, so its timestamps restart at 0.
     Seeking into it again compared a shifted (often empty) window.
     """
+    source = str(Path(source).resolve())
+    encoded = str(Path(encoded).resolve())
     workdir = tempfile.mkdtemp(prefix="kaizen_vmaf_")
     try:
         log = "vmaf.json"

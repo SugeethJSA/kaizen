@@ -77,8 +77,9 @@ sealed class MainWindow : Window {
         }
         var save = new Button { Content = "Save settings" }; save.Click += (_, _) => { try { SaveConfig(); status.Text = "Settings saved."; } catch (Exception ex) { status.Text = ex.Message; } }; settings.Children.Add(save);
         var pages = new Dictionary<string, UIElement> { ["Queue"] = queuePage, ["Live encoding"] = live, ["Settings"] = settings };
+        var pageViews = pages.ToDictionary(pair => pair.Key, pair => new ScrollViewer { Content = pair.Value, Padding = new Thickness(28) });
         foreach (var name in pages.Keys) nav.MenuItems.Add(new NavigationViewItem { Content = name, Tag = name });
-        nav.SelectionChanged += (_, e) => { if (e.SelectedItem is NavigationViewItem item) nav.Content = new ScrollViewer { Content = pages[(string)item.Tag], Padding = new Thickness(28) }; };
+        nav.SelectionChanged += (_, e) => { if (e.SelectedItem is NavigationViewItem item) nav.Content = pageViews[(string)item.Tag]; };
         nav.SelectedItem = nav.MenuItems[0]; Content = nav;
         start.Click += async (_, _) => await Start();
         stop.Click += async (_, _) => { if (worker != null && !worker.HasExited) { await worker.StandardInput.WriteLineAsync("stop"); await worker.StandardInput.FlushAsync(); status.Text = "Stopping after active jobs finish."; stop.IsEnabled = false; } };
@@ -92,8 +93,8 @@ sealed class MainWindow : Window {
             if (entry.Value is ToggleSwitch toggle) config[entry.Key] = toggle.IsOn;
             else if (entry.Value is TextBox box) {
                 if (entry.Key == "lanes") config[entry.Key] = new JsonArray(box.Text.Split(',').Select(x => (JsonNode?)JsonValue.Create(x.Trim())).ToArray());
-                else if (entry.Key is "cpu_crf" or "gpu_quality" or "max_adjustments") config[entry.Key] = int.Parse(box.Text);
-                else if (entry.Key is "sample_seconds" or "target_vmaf") config[entry.Key] = double.Parse(box.Text, System.Globalization.CultureInfo.InvariantCulture);
+                else if (entry.Key is "cpu_crf" or "gpu_quality" or "max_adjustments" or "cpu_bframes" or "gpu_bframes" or "cpu_lookahead" or "gpu_lookahead" or "cpu_aq_mode" or "nvenc_aq_strength" or "gop_size") config[entry.Key] = int.Parse(box.Text);
+                else if (entry.Key is "sample_seconds" or "target_vmaf" or "cpu_aq_strength") config[entry.Key] = double.Parse(box.Text, System.Globalization.CultureInfo.InvariantCulture);
                 else config[entry.Key] = box.Text;
             }
         }

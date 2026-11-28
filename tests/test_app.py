@@ -99,3 +99,15 @@ print('GTK checks passed')
     result=subprocess.run([str(python),'-c',script],cwd=tmp_path,env=env,text=True,capture_output=True,timeout=30)
     assert result.returncode==0, result.stdout+result.stderr
     assert 'GTK checks passed' in result.stdout
+
+def test_vmaf_resolves_paths_before_changing_directory(monkeypatch, tmp_path):
+    from kaizen import quality
+    monkeypatch.chdir(tmp_path)
+    captured = {}
+    def execute(cmd, **kwargs):
+        captured['inputs'] = [cmd[i+1] for i, value in enumerate(cmd) if value == '-i']
+        Path(kwargs['cwd'], 'vmaf.json').write_text('{"pooled_metrics":{"vmaf":{"mean":94}}}')
+        return type('Result', (), {'returncode':0})()
+    monkeypatch.setattr(quality.subprocess, 'run', execute)
+    assert quality.measure_vmaf(Config(), 'source.mp4', 'encoded.mp4', 0, 10) == 94
+    assert captured['inputs'] == [str(tmp_path/'source.mp4'), str(tmp_path/'encoded.mp4')]
