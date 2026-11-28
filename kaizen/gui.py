@@ -9,7 +9,7 @@ from dataclasses import asdict
 from pathlib import Path
 
 
-def launch(cfg):
+def launch(cfg, *, test_hook=None):
     try:
         import gi
         gi.require_version('Gtk', '4.0')
@@ -600,4 +600,7 @@ def launch(cfg):
                 self.status.set_text('Encoding is still running. Keep this window open until jobs finish.')
             return self.busy
 
-    return Application().run([])
+    app = Application()
+    if test_hook is not None:
+        app.connect_after('activate', lambda application: test_hook(application))
+    return app.run([])

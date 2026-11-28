@@ -65,3 +65,23 @@ orchestrator runs this; workers never build and never commit.
 
 See `docs/DESIGN.md` for honest limitations and `docs/DRIFT_REGISTER.md` for
 D-ID status.
+
+## Application regression tests
+
+`python -m pytest -q` runs unit tests and, when the MSYS2 GTK runtime is installed,
+a GTK interaction test for settings, guided navigation, and live progress. The GTK
+test isolates its settings in a temporary directory. WinUI's JSON bridge is tested
+for valid events and invalid configuration; WinUI visual interaction is not covered.
+
+Opt in to real-video integration checks using two short clips from `~/Videos`:
+
+```powershell
+$env:KAIZEN_REAL_VIDEO_TESTS = '1'
+python -m pytest tests/test_real_media.py -v
+```
+
+These create two-second, scaled test clips in pytest temporary folders and exercise
+CPU x265 and Intel QSV, progress events, HEVC outputs, atomic publishing and resume.
+They verify the originals' size and modification time remain unchanged. QSV checks
+skip when that hardware encoder is unavailable. They do not assess full-length
+quality or long-duration thermal stability.

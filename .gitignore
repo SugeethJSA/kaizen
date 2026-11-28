@@ -6,3 +6,4 @@ encoded/
 kaizen-desktop.json
 kaizen-desktop.json.tmp
 kaizen_manifest.jsonl
+.pytest_cache/
