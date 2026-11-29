@@ -80,5 +80,6 @@ def build_workbench(executable):
             except Exception as exc: result='Job failed: '+str(exc)
             events.put(('done',result))
         state['thread']=threading.Thread(target=work,daemon=False); state['thread'].start()
+    state['set_arguments'] = lambda args: editor.get_buffer().set_text(json.dumps(args, indent=2))
     run.connect('clicked',start); cancel.connect('clicked',lambda *_: stop.set()); validate()
     return page,state

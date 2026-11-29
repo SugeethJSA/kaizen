@@ -72,6 +72,9 @@ errors=[]
 def check(app):
     try:
         assert app.read_settings().cpu_bframes == 6
+        for name in ('capabilities','workbench','visual-job','workflows'):
+            assert app.stack.get_child_by_name(name) is not None
+        app.workbench_state['set_arguments'](['-version'])
         app.complete_intro()
         assert app.stack.get_visible_child_name() == 'queue'
         app.go_destination()

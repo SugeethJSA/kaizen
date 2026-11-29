@@ -287,7 +287,7 @@ def launch(cfg, *, test_hook=None):
             sidebar = Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE, valign=Gtk.Align.FILL)
             sidebar.add_css_class('navigation-sidebar')
             nav_rows = {}
-            for name, title in [('queue', 'Videos'), ('destination', 'Destination'), ('tracking', 'Live encoding'), ('settings', 'Settings'), ('capabilities', 'FFmpeg features'), ('workbench', 'FFmpeg workbench')]:
+            for name, title in [('queue', 'Videos'), ('destination', 'Destination'), ('tracking', 'Live encoding'), ('settings', 'Settings'), ('capabilities', 'FFmpeg features'), ('workbench', 'FFmpeg workbench'), ('visual-job', 'Visual job builder'), ('workflows', 'Media workflows')]:
                 nav_row = Gtk.ListBoxRow()
                 nav_row.set_child(Gtk.Label(label=title, xalign=0))
                 nav_row.page_name = name
@@ -308,9 +308,26 @@ def launch(cfg, *, test_hook=None):
             body.append(stack)
             from .workbench import build_workbench
             workbench, self.workbench_state = build_workbench(cfg.ffmpeg)
-            stack.add_titled(workbench, 'workbench', 'FFmpeg workbench')
+            workbench_scroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
+            workbench_scroll.set_child(workbench)
+            stack.add_titled(workbench_scroll, 'workbench', 'FFmpeg workbench')
+            from .visual_job import build_visual_job
+            def review_job(args):
+                self.workbench_state['set_arguments'](args)
+                stack.set_visible_child_name('workbench')
+            from .workflows import build_workflows
+            workflows = build_workflows(review_job)
+            workflows_scroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
+            workflows_scroll.set_child(workflows)
+            stack.add_titled(workflows_scroll, 'workflows', 'Media workflows')
+            visual_job = build_visual_job(cfg.ffmpeg, review_job)
+            visual_scroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
+            visual_scroll.set_child(visual_job)
+            stack.add_titled(visual_scroll, 'visual-job', 'Visual job builder')
             from .catalog_ui import build_catalog
-            stack.add_titled(build_catalog(cfg.ffmpeg), 'capabilities', 'FFmpeg features')
+            catalog_scroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
+            catalog_scroll.set_child(build_catalog(cfg.ffmpeg))
+            stack.add_titled(catalog_scroll, 'capabilities', 'FFmpeg features')
             self.stack = stack
             dest_clamp = Adw.Clamp(maximum_size=800)
             dest_clamp.set_child(destination_page)
