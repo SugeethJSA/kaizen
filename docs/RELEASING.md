@@ -23,12 +23,14 @@ version tags cannot be overwritten. Release assets include SHA256SUMS.txt.
 | Asset | Frontend and dependencies |
 |---|---|
 | Kaizen-VERSION-windows-x64.exe | Per-user Inno Setup installer; WinUI 3 with .NET/Windows App SDK, frozen Python engine, FFmpeg and FFprobe |
+| Kaizen-VERSION-windows-gnome-x64.exe | Separate per-user GNOME-style GTK/libadwaita installer with bundled Python, GTK and FFmpeg; coexists with WinUI |
 | Kaizen-VERSION-linux-x86_64.AppImage | GTK 4/libadwaita with frozen Python, GTK runtime and FFmpeg tools; built on Ubuntu 24.04, requiring a compatible glibc baseline |
 | Kaizen-VERSION-macos-x86_64.dmg | Intel macOS GTK app and bundled runtime/tools, built on macOS 15 |
 | Kaizen-VERSION-macos-arm64.dmg | Apple Silicon macOS GTK app and bundled runtime/tools, built on macOS 15 |
 
 Windows stores installed-app settings/history under LocalAppData/Kaizen and
-defaults output to Videos/Kaizen. GTK releases keep settings in the platform's
+defaults output to Videos/Kaizen. Windows GNOME uses LocalAppData/Kaizen-GNOME and
+a separate Kaizen GNOME shortcut/uninstaller. GTK releases keep settings in the platform's
 per-user application configuration directory. No system Python, GTK or FFmpeg
 installation is required for a successfully bundled release.
 
@@ -46,6 +48,9 @@ verified on their respective platforms.
 - Pull requests validate/build without release write permission.
 - Actions → Desktop release → Run workflow builds on demand. Check `publish` only
   when explicitly publishing the manifest's version from main.
+- Actions → Add Windows GNOME release asset builds the GTK installer and appends it
+  to the existing manifest-version release, extending its checksums. It does not
+  replace WinUI or change the release tag. Future regular releases build both.
 - If a platform fails, no public release is published. Fix it and rerun failed jobs.
 - Assets are uploaded to a draft first, then published together. A retry may resume
   an existing draft only when its tag points at the exact same commit. Published

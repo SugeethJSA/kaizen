@@ -4,7 +4,7 @@ from runtime import prepare_runtime
 if prepare_runtime(): raise SystemExit(0)
 from kaizen.config import Config
 from kaizen.gui import launch
-if os.name=='nt': config_dir=Path(os.environ.get('LOCALAPPDATA',Path.home()))/'Kaizen'
+if os.name=='nt': config_dir=Path(os.environ.get('LOCALAPPDATA',Path.home()))/'Kaizen-GNOME'
 elif __import__('sys').platform=='darwin': config_dir=Path.home()/'Library'/'Application Support'/'Kaizen'
 else: config_dir=Path(os.environ.get('XDG_CONFIG_HOME',Path.home()/'.config'))/'kaizen'
 config_dir.mkdir(parents=True,exist_ok=True)

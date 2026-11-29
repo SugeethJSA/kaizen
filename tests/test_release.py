@@ -38,6 +38,6 @@ def test_workflow_platforms_and_publication_gate():
     assert workflow['on']['push']['paths']==['release.json']
     targets=workflow['jobs']['build']['strategy']['matrix']['include']
     assert {t['target'] for t in targets}=={'windows-x64','linux-x86_64','macos-x86_64','macos-arm64'}
-    assert workflow['jobs']['publish']['needs']==['metadata','build']
+    assert workflow['jobs']['publish']['needs']==['metadata','build','windows-gnome']
     assert workflow['jobs']['publish']['permissions']['contents']=='write'
     assert workflow['permissions']['contents']=='read'

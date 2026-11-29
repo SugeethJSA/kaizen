@@ -69,7 +69,7 @@ D-ID status.
 ## Desktop releases
 
 Update `release.json` with a new `version` and Markdown `release_notes`, then push
-to `main`. GitHub Actions builds a Windows `.exe` installer, Linux `.AppImage`,
+to `main`. GitHub Actions builds separate Windows WinUI and GNOME-style `.exe` installers, Linux `.AppImage`,
 and Intel/Apple Silicon macOS `.dmg` files with bundled runtimes and FFmpeg tools.
 All platform builds must pass before a release is published. The initial manifest
 addition is build-only; subsequent version bumps publish automatically.

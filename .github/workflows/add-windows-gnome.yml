@@ -1,0 +1,43 @@
+name: Add Windows GNOME release asset
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  metadata:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.manifest.outputs.version }}
+      numeric_version: ${{ steps.manifest.outputs.numeric_version }}
+      tag: ${{ steps.manifest.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - id: manifest
+        run: python tools/release/metadata.py
+  build:
+    needs: metadata
+    uses: ./.github/workflows/build-windows-gnome.yml
+    with:
+      version: ${{ needs.metadata.outputs.version }}
+      numeric_version: ${{ needs.metadata.outputs.numeric_version }}
+  attach:
+    needs: [metadata, build]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RELEASE_TAG: ${{ needs.metadata.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaizen-windows-gnome-x64
+          path: release-assets
+      - name: Attach installer and extend checksums without changing other assets
+        run: python tools/release/attach_gnome.py

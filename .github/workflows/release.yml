@@ -188,8 +188,15 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  windows-gnome:
+    needs: metadata
+    uses: ./.github/workflows/build-windows-gnome.yml
+    with:
+      version: ${{ needs.metadata.outputs.version }}
+      numeric_version: ${{ needs.metadata.outputs.numeric_version }}
+
   publish:
-    needs: [metadata, build]
+    needs: [metadata, build, windows-gnome]
     if: needs.metadata.outputs.publish == 'true' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     permissions:

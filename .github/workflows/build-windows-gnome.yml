@@ -1,0 +1,54 @@
+name: Build Windows GNOME installer
+on:
+  workflow_call:
+    inputs:
+      version:
+        required: true
+        type: string
+      numeric_version:
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  installer:
+    runs-on: windows-2022
+    timeout-minutes: 60
+    env:
+      KAIZEN_FRONTEND: gtk
+      RELEASE_VERSION: ${{ inputs.version }}
+      NUMERIC_VERSION: ${{ inputs.numeric_version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            mingw-w64-ucrt-x86_64-python
+            mingw-w64-ucrt-x86_64-python-gobject
+            mingw-w64-ucrt-x86_64-libadwaita
+            mingw-w64-ucrt-x86_64-pyinstaller
+            mingw-w64-ucrt-x86_64-python-pytest
+            mingw-w64-ucrt-x86_64-ffmpeg
+      - name: Validate metadata and run tests
+        shell: msys2 {0}
+        run: |
+          python tools/release/metadata.py
+          python -m pytest -q
+      - name: Freeze standalone GNOME application
+        shell: msys2 {0}
+        run: |
+          python -m PyInstaller --noconfirm --clean packaging/kaizen.spec
+          python tools/release/smoke_windows_gtk.py
+      - name: Build the separate GNOME installer
+        shell: pwsh
+        run: |
+          & 'C:/Program Files (x86)/Inno Setup 6/ISCC.exe' "/DAppVersion=$env:RELEASE_VERSION" "/DNumericVersion=$env:NUMERIC_VERSION" packaging/windows-gnome.iss
+          if ($LASTEXITCODE -ne 0) { throw 'GNOME installer compilation failed' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kaizen-windows-gnome-x64
+          path: release-assets/*windows-gnome-x64.exe
+          if-no-files-found: error
+          retention-days: 7
