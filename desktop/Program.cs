@@ -41,6 +41,7 @@ sealed class MainWindow : Window {
     readonly StringBuilder logUpdates = new();
     Microsoft.UI.Dispatching.DispatcherQueueTimer? eventTimer;
     Process? worker;
+    Process? bridgeProcess;
     bool busy;
     string diagnostics = "";
     static string FindRoot() {
@@ -52,6 +53,10 @@ sealed class MainWindow : Window {
     public MainWindow() {
         Title = "Kaizen";
         AppWindow.Resize(new Windows.Graphics.SizeInt32(1120, 800));
+        try {
+            var iconPath = Path.Combine(AppContext.BaseDirectory, "kaizen.ico");
+            if (File.Exists(iconPath)) AppWindow.SetIcon(iconPath);
+        } catch { /* The icon is cosmetic; never block startup on it. */ }
         try { SystemBackdrop = new MicaBackdrop(); } catch { }
         var packaged = File.Exists(Path.Combine(AppContext.BaseDirectory, "engine", "kaizen-engine.exe"));
         var userData = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Kaizen");
@@ -148,7 +153,106 @@ sealed class MainWindow : Window {
             controls[entry.Key] = control; settingGroups[section].Children.Add(control);
         }
         var save = new Button { Content = "Save settings" }; save.Click += async (_, _) => { try { if (busy) { settingsStatus.Text = "Finish active jobs before saving settings."; return; } await SaveConfig(); settingsStatus.Text = "Settings saved."; } catch (Exception ex) { settingsStatus.Text = "Check settings: " + ex.Message; } }; settings.Children.Add(save); settings.Children.Add(settingsStatus);
-        var pages = new Dictionary<string, UIElement> { ["Queue"] = queuePage, ["Live encoding"] = live, ["Settings"] = settings };
+        var updates = Page("Updates");
+        updates.Children.Add(new TextBlock { Text = "Check for a newer Kaizen release, then download and apply it. Applying launches the Windows installer; finish it and restart Kaizen to verify the new version.", TextWrapping = TextWrapping.Wrap });
+        var updateButtons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        var checkUpdate = new Button { Content = "Check for updates" };
+        var installUpdate = new Button { Content = "Download & install update", IsEnabled = false };
+        updateButtons.Children.Add(checkUpdate); updateButtons.Children.Add(installUpdate);
+        updates.Children.Add(updateButtons);
+        var updateStatus = new TextBlock { Text = "Ready. No update check has been run.", TextWrapping = TextWrapping.Wrap };
+        updates.Children.Add(updateStatus);
+        var updateDetails = new TextBox { IsReadOnly = true, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 260, Header = "Update details" };
+        updates.Children.Add(updateDetails);
+        bool updateBusy = false, updateAvailable = false;
+        checkUpdate.Click += async (_, _) => {
+            if (updateBusy) { updateStatus.Text = "An update request is already running."; return; }
+            updateBusy = true; checkUpdate.IsEnabled = false; installUpdate.IsEnabled = false;
+            updateStatus.Text = "Checking GitHub Releases…";
+            try {
+                var (json, error) = await RunBridgeCommand(TimeSpan.FromSeconds(60), "--update", "check");
+                if (json == null) { updateAvailable = false; updateStatus.Text = "Update check failed: " + (string.IsNullOrWhiteSpace(error) ? "no response from the engine." : error); updateDetails.Text = error; return; }
+                updateDetails.Text = FormatUpdate(json);
+                updateAvailable = json["update_available"] is JsonValue flag && flag.TryGetValue<bool>(out var available) && available;
+                bool ok = json["ok"] is JsonValue okValue && okValue.TryGetValue<bool>(out var okFlag) && okFlag;
+                updateStatus.Text = ok
+                    ? (updateAvailable ? "Update available: " + Field(json, "latest_version") + ". You can download and install it." : "You are up to date (" + Field(json, "latest_version") + "). No update is available.")
+                    : "Check did not complete: " + (string.IsNullOrWhiteSpace(Field(json, "error")) ? "see details." : Field(json, "error"));
+            } catch (Exception ex) { updateAvailable = false; updateStatus.Text = "Update check failed: " + ex.Message; updateDetails.Text = ex.ToString(); }
+            finally { updateBusy = false; checkUpdate.IsEnabled = true; installUpdate.IsEnabled = updateAvailable; }
+        };
+        installUpdate.Click += async (_, _) => {
+            if (updateBusy || !updateAvailable) return;
+            updateBusy = true; checkUpdate.IsEnabled = false; installUpdate.IsEnabled = false;
+            updateStatus.Text = "Downloading, verifying and starting the installer. Leave Kaizen open until the installer starts; then close Kaizen, finish the installer and restart Kaizen. The new version is verified only after that restart.";
+            try {
+                var (json, error) = await RunBridgeCommand(TimeSpan.FromMinutes(5), "--update", "apply");
+                if (json == null) { updateStatus.Text = "Update could not be applied: " + (string.IsNullOrWhiteSpace(error) ? "no response from the engine." : error); updateDetails.Text = error; return; }
+                updateDetails.Text = FormatUpdate(json);
+                bool ok = json["ok"] is JsonValue okValue && okValue.TryGetValue<bool>(out var okFlag) && okFlag;
+                var apply = json["apply"] as JsonObject;
+                bool verified = apply?["success"] is JsonValue successValue && successValue.TryGetValue<bool>(out var successFlag) && successFlag;
+                if (!ok) updateStatus.Text = "Update could not be applied: " + (string.IsNullOrWhiteSpace(Field(json, "error")) ? "see details." : Field(json, "error"));
+                else if (verified) updateStatus.Text = "The updater reports a verified installation. Restart Kaizen if prompted.";
+                else updateStatus.Text = "Installer started (" + (apply?["status"]?.ToString() ?? "unknown") + "). Close Kaizen, finish the installer, then restart Kaizen to verify the new version. Installation is NOT confirmed yet.";
+                updateAvailable = false;
+            } catch (Exception ex) { updateStatus.Text = "Update could not be applied: " + ex.Message; updateDetails.Text = ex.ToString(); }
+            finally { updateBusy = false; checkUpdate.IsEnabled = true; installUpdate.IsEnabled = false; }
+        };
+        updates.Children.Add(new TextBlock { Text = "Updating never claims success early: 'ok' means the request ran; a verified install is only reported after the new version starts following a restart.", TextWrapping = TextWrapping.Wrap, FontSize = 12 });
+
+        var ffmpeg = Page("FFmpeg options");
+        ffmpeg.Children.Add(new TextBlock { Text = "Readable options from your own FFmpeg build. Leave the component blank to read the full FFmpeg help; the component type is ignored in that case. To read one component (for example libx265, hevc_qsv, scale or mp4), enter its name and pick a type it supports: Encoders, Decoders, Filters, Muxers, Demuxers, Protocols or Bitstream filters.", TextWrapping = TextWrapping.Wrap });
+        var componentTypeCombo = new ComboBox { Header = "Component type (used only when a component is entered)", HorizontalAlignment = HorizontalAlignment.Stretch };
+        foreach (var name in new[] { "All options", "Encoders", "Decoders", "Filters", "Formats", "Muxers", "Demuxers", "Protocols", "Devices", "Pixel formats", "Sample formats", "Channel layouts", "Hardware acceleration", "Bitstream filters", "Build information" }) componentTypeCombo.Items.Add(name);
+        componentTypeCombo.SelectedItem = "All options";
+        ffmpeg.Children.Add(componentTypeCombo);
+        var componentBox = new TextBox { Header = "Component (optional)", PlaceholderText = "e.g. libx265, scale, mp4" };
+        ffmpeg.Children.Add(componentBox);
+        var loadOptions = new Button { Content = "Load readable options" };
+        ffmpeg.Children.Add(loadOptions);
+        var optionsStatus = new TextBlock { Text = "Ready. Nothing loaded yet.", TextWrapping = TextWrapping.Wrap };
+        ffmpeg.Children.Add(optionsStatus);
+        var verbatim = new CheckBox { Content = "Show verbatim FFmpeg output", IsEnabled = false };
+        ffmpeg.Children.Add(verbatim);
+        var optionsText = new TextBox { IsReadOnly = true, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 320, Header = "Readable summary" };
+        ffmpeg.Children.Add(optionsText);
+        string summary = "", verbatimText = "";
+        bool optionsBusy = false;
+        verbatim.Checked += (_, _) => optionsText.Text = string.IsNullOrEmpty(verbatimText) ? "No verbatim output was returned." : verbatimText;
+        verbatim.Unchecked += (_, _) => optionsText.Text = summary;
+        loadOptions.Click += async (_, _) => {
+            if (optionsBusy) { optionsStatus.Text = "An options load is already running."; return; }
+            optionsBusy = true; loadOptions.IsEnabled = false;
+            optionsStatus.Text = "Reading options from FFmpeg…";
+            try {
+                var componentType = componentTypeCombo.SelectedItem?.ToString() ?? "All options";
+                var component = componentBox.Text.Trim();
+                var args = new List<string> { "--ffmpeg-options", "--section", componentType };
+                if (component.Length > 0) { args.Add("--component"); args.Add(component); }
+                var (json, error) = await RunBridgeCommand(TimeSpan.FromSeconds(60), args.ToArray());
+                if (json == null) { summary = verbatimText = error; optionsText.Text = error; optionsStatus.Text = "Could not read FFmpeg options: " + (string.IsNullOrWhiteSpace(error) ? "no response from the engine." : error); return; }
+                summary = json["summary"]?.ToString() ?? "";
+                verbatimText = json["text"]?.ToString() ?? "";
+                optionsText.Text = verbatim.IsChecked == true ? verbatimText : summary;
+                var notes = json["notes"] as JsonArray;
+                var report = new StringBuilder();
+                report.Append("Loaded ").Append(Field(json, "count")).Append(" option(s)");
+                if (component.Length > 0) {
+                    var chosenType = json["section"]?.ToString();
+                    if (!string.IsNullOrWhiteSpace(chosenType)) report.Append(" for component type ").Append(chosenType);
+                } else report.Append(" (full FFmpeg help; component type not applied)");
+                if (notes != null && notes.Count > 0) report.Append(" · Notes: ").Append(string.Join("; ", notes.Select(x => x?.ToString())));
+                var err = json["error"]?.ToString();
+                if (!string.IsNullOrWhiteSpace(err)) report.Append(" · Error: ").Append(err);
+                bool ok = json["success"] is JsonValue flag && flag.TryGetValue<bool>(out var loaded) && loaded;
+                if (!ok) report.Append(" · No options were read.");
+                optionsStatus.Text = report.ToString();
+            } catch (Exception ex) { summary = verbatimText = ex.ToString(); optionsText.Text = verbatim.IsChecked == true ? verbatimText : summary; optionsStatus.Text = "Could not read FFmpeg options: " + ex.Message; }
+            finally { optionsBusy = false; loadOptions.IsEnabled = true; verbatim.IsEnabled = !string.IsNullOrEmpty(verbatimText); }
+        };
+
+        var pages = new Dictionary<string, UIElement> { ["Queue"] = queuePage, ["Live encoding"] = live, ["Settings"] = settings, ["Updates"] = updates, ["FFmpeg options"] = ffmpeg };
         var pageViews = pages.ToDictionary(pair => pair.Key, pair => new ScrollViewer { Content = pair.Value, Padding = new Thickness(28) });
         foreach (var name in pages.Keys) nav.MenuItems.Add(new NavigationViewItem { Content = name, Tag = name });
         nav.SelectionChanged += (_, e) => { if (e.SelectedItem is NavigationViewItem item) nav.Content = pageViews[(string)item.Tag]; };
@@ -156,7 +260,14 @@ sealed class MainWindow : Window {
         start.Click += async (_, _) => await Start();
         stop.Click += async (_, _) => await StopJobs();
         liveStop.Click += async (_, _) => await StopJobs();
-        AppWindow.Closing += (_, e) => { if (busy) { e.Cancel = true; status.Text = liveSummary.Text = "Finish active jobs before closing this window."; } };
+        AppWindow.Closing += (_, e) => {
+            if (busy) { e.Cancel = true; status.Text = liveSummary.Text = "Finish active jobs before closing this window."; return; }
+            if (updateBusy || optionsBusy) {
+                e.Cancel = true;
+                updateStatus.Text = optionsStatus.Text = "The running update/options request was cancelled and its result discarded. Close the window again to exit.";
+                try { bridgeProcess?.Kill(true); } catch { }
+            }
+        };
         eventTimer = DispatcherQueue.CreateTimer(); eventTimer.Interval = TimeSpan.FromMilliseconds(100);
         eventTimer.Tick += (_, _) => DrainEvents(); eventTimer.Start();
         Closed += (_, _) => eventTimer.Stop();
@@ -182,6 +293,74 @@ sealed class MainWindow : Window {
         } catch (Exception ex) { status.Text = liveSummary.Text = "Could not request stop: " + ex.Message; }
     }
     static StackPanel Page(string title) { var page = new StackPanel { Spacing = 18 }; page.Children.Add(new TextBlock { Text = title, FontSize = 28 }); return page; }
+    static string Field(JsonObject o, string key) {
+        if (o[key] is not JsonValue value) return o[key]?.ToString() ?? "—";
+        if (value.TryGetValue<bool>(out var b)) return b ? "true" : "false";
+        if (value.TryGetValue<string>(out var s)) return s ?? "";
+        if (value.TryGetValue<int>(out var i)) return i.ToString();
+        if (value.TryGetValue<long>(out var l)) return l.ToString();
+        if (value.TryGetValue<double>(out var d)) return d.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        return value.ToString() ?? "—";
+    }
+    static string FormatUpdate(JsonObject payload) {
+        var text = new StringBuilder();
+        text.AppendLine("Mode: " + Field(payload, "mode") + " · ok: " + Field(payload, "ok") + " · verified install (success): " + Field(payload, "success"));
+        text.AppendLine("Current version: " + Field(payload, "current_version"));
+        text.AppendLine("Latest version: " + Field(payload, "latest_version"));
+        text.AppendLine("Update available: " + Field(payload, "update_available"));
+        text.AppendLine("Reason: " + Field(payload, "reason"));
+        if (payload["asset"] is JsonObject asset) {
+            text.AppendLine("Asset: " + Field(asset, "name"));
+            text.AppendLine("Asset size: " + Field(asset, "size"));
+            text.AppendLine("Checksum SHA-256: " + Field(asset, "digest"));
+            text.AppendLine("Asset URL: " + Field(asset, "url"));
+        } else text.AppendLine("Asset: none selected");
+        text.AppendLine("Checksum verified: " + Field(payload, "verified"));
+        if (payload["downloaded"] != null) text.AppendLine("Verified download: " + Field(payload, "downloaded"));
+        if (payload["download_removed"] != null) text.AppendLine("Download removed from staging: " + Field(payload, "download_removed"));
+        if (payload["download_note"] != null) text.AppendLine("Download note: " + Field(payload, "download_note"));
+        text.AppendLine("State: " + Field(payload, "state"));
+        if (payload["apply"] is JsonObject apply) {
+            text.AppendLine("Apply status: " + Field(apply, "status"));
+            text.AppendLine("Apply message: " + Field(apply, "message"));
+            text.AppendLine("Installer started: " + Field(apply, "started"));
+            text.AppendLine("Installer replaced files: " + Field(apply, "replaced"));
+            text.AppendLine("Installation verified: " + Field(apply, "success") + " (false until the new version runs after a restart)");
+            if (apply["backup"] != null) text.AppendLine("Backup: " + Field(apply, "backup"));
+            if (apply["path"] != null) text.AppendLine("Path: " + Field(apply, "path"));
+        } else text.AppendLine("Apply status: not attempted");
+        text.AppendLine("Restart: " + Field(payload, "restart_instructions"));
+        text.AppendLine("Rollback: " + Field(payload, "rollback_notes"));
+        if (payload["cleanup"] is JsonObject cleanup && cleanup["failed"] is JsonArray failed && failed.Count > 0)
+            text.AppendLine("Cleanup failures: " + string.Join(", ", failed.Select(x => x?.ToString())));
+        if (payload["error"] != null) text.AppendLine("Error: " + Field(payload, "error"));
+        return text.ToString();
+    }
+    async Task<(JsonObject? Json, string Error)> RunBridgeCommand(TimeSpan timeout, params string[] args) {
+        var info = EngineProcess(false, args);
+        using var process = Process.Start(info) ?? throw new InvalidOperationException("Could not start the engine.");
+        bridgeProcess = process;
+        try {
+            process.StandardInput.Close();
+            var lineTask = process.StandardOutput.ReadLineAsync();
+            var errorTask = process.StandardError.ReadToEndAsync();
+            using var timeoutSource = new CancellationTokenSource(timeout);
+            try { await process.WaitForExitAsync(timeoutSource.Token); }
+            catch (OperationCanceledException) {
+                try { process.Kill(true); } catch { }
+                try { await lineTask; } catch { }
+                try { await errorTask; } catch { }
+                throw new TimeoutException("The engine did not respond within " + timeout.TotalSeconds.ToString("F0") + " seconds.");
+            }
+            var line = await lineTask;
+            var errors = await errorTask;
+            if (string.IsNullOrWhiteSpace(line)) return (null, string.IsNullOrWhiteSpace(errors) ? "The engine returned no data." : errors.Trim());
+            try {
+                if (JsonNode.Parse(line) is JsonObject obj) return (obj, "");
+                return (null, "The engine reply was not a JSON object.");
+            } catch (JsonException ex) { return (null, "The engine returned an unreadable reply: " + ex.Message + (string.IsNullOrWhiteSpace(errors) ? "" : " · " + errors.Trim())); }
+        } finally { bridgeProcess = null; }
+    }
     void Refresh() {
         files.ItemsSource = sources.Select(path => {
             var row = new StackPanel { Spacing = 4, Margin = new Thickness(0, 8, 0, 8) };
@@ -218,7 +397,7 @@ sealed class MainWindow : Window {
         config["output_dir"] = output.Text; config["inputs"] = new JsonArray(sources.Select(x => (JsonNode?)JsonValue.Create(x)).ToArray());
         var json = config.ToJsonString(); await ValidateConfiguration(json); var path = configurationPath; var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp"; await File.WriteAllTextAsync(temporary, json); File.Move(temporary, path, true); return json;
     }
-    ProcessStartInfo EngineProcess(bool validate = false) {
+    ProcessStartInfo EngineProcess(bool validate = false, params string[] args) {
         var bundled = Path.Combine(AppContext.BaseDirectory, "engine", "kaizen-engine.exe");
         bool frozen = File.Exists(bundled);
         var info = new ProcessStartInfo(frozen ? bundled : Environment.GetEnvironmentVariable("KAIZEN_PYTHON") ?? "python") {
@@ -227,6 +406,7 @@ sealed class MainWindow : Window {
         };
         if (!frozen) foreach (var arg in new[] { "-u", "-m", "kaizen.desktop_bridge" }) info.ArgumentList.Add(arg);
         if (validate) info.ArgumentList.Add("--validate");
+        foreach (var arg in args) info.ArgumentList.Add(arg);
         return info;
     }
     async Task ValidateConfiguration(string json) {

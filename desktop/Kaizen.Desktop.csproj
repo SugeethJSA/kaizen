@@ -12,7 +12,11 @@
     <SelfContained>true</SelfContained>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
+    <ApplicationIcon>..\packaging\kaizen.ico</ApplicationIcon>
   </PropertyGroup>
-  <ItemGroup><Content Include="default-config.json" CopyToOutputDirectory="PreserveNewest" /></ItemGroup>
+  <ItemGroup>
+    <Content Include="default-config.json" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\packaging\kaizen.ico" Link="kaizen.ico" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
   <ItemGroup><PackageReference Include="Microsoft.WindowsAppSDK" Version="1.8.260921001" /></ItemGroup>
 </Project>
