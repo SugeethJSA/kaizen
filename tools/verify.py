@@ -46,6 +46,9 @@ def main() -> int:
     rc, out = run([sys.executable, "-m", "compileall", "-q", "kaizen", "tests"])
     report("compileall", rc, out)
 
+    rc, out = run([sys.executable, str(ROOT / "tools" / "release" / "make_icons.py"), "--check"])
+    report("icon assets reproducible from SVG", rc, out)
+
     rc, out = run([sys.executable, "-m", "pytest", "-q"])
     report("pytest", rc, out)
 

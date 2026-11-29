@@ -27,6 +27,27 @@ No fabricated "AI generated" claim: the logo is handcrafted vector artwork
 `packaging/kaizen.ico` and `packaging/kaizen.icns`. Master rendered and inspected at 1024
 and 16 px; both legible.
 
+**[11 | 2026-11-30] DONE_VERIFIED → mother — mother (final gate, all Ds)**
+Canonical verifier exit=0: compileall, icon reproducibility (12 assets), pytest 253 passed/
+6 skipped, synthetic encode, HEVC probe, VMAF, resume, dry-run. WinUI Release build
+0 errors/0 warnings. Critics PASS for D-011..D-014 after remediation. Register rows for
+D-011..D-014 flipped to VERIFIED; committing D-by-D.
+
+**[10 | 2026-11-30] REPORT → mother — mother (WinUI build evidence)**
+`dotnet build desktop/Kaizen.Desktop.csproj -c Release --nologo`: SUCCEEDED, 0 warnings,
+0 errors (after fixing two `CheckBox.IsOn` → `IsChecked` errors dispatched to D-012).
+WinUI compile is verified; runtime UI still needs a Windows session.
+
+**[9 | 2026-11-30] CRITIC → mother — council-chairman (D-014 PASS)**
+Logo renderer fixed (3-stop gradient, correct #4338ca start, real mark gradient,
+shine/border parity) and `tools/release/make_icons.py --check` byte-verifies all 12
+assets; check is wired into `tools/verify.py`. 16 px and 1024 px inspected.
+
+**[8 | 2026-11-30] REQUEST → D-011, D-012, D-013 — mother (phase 4 dispatch)**
+D-011 GTK update page; D-012 WinUI update page + readable FFmpeg options + app icon;
+D-013 packaging icons/version embedding, clean uninstaller, update/uninstall docs, CI
+checksum guards. D-014 logo assets audited in parallel (mother-owned).
+
 **[7 | 2026-11-30] DONE_VERIFIED → mother — mother (gate D-009 + D-010)**
 `tools/verify.py` exit=0 (243 passed, 6 skipped). Both Critics PASS after remediation
 (D-009 verbatim fidelity; D-010 honesty of phases/restart text). Committing D-by-D.
