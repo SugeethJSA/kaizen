@@ -197,7 +197,9 @@ jobs:
 
   publish:
     needs: [metadata, build, windows-gnome]
-    if: needs.metadata.outputs.publish == 'true' && github.ref == 'refs/heads/main'
+    # Publishing is impossible on PRs (and from non-main refs) even if a
+    # workflow_dispatch input is ever passed through a reusable call.
+    if: needs.metadata.outputs.publish == 'true' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -222,6 +224,71 @@ jobs:
           python tools/release/metadata.py
           cd release-assets
           sha256sum *.exe *.AppImage *.dmg > SHA256SUMS.txt
+      - name: Validate assets and checksums against the updater contract
+        shell: bash
+        run: |
+          python - <<'PY'
+          import hashlib
+          import os
+          import re
+          from pathlib import Path
+
+          from kaizen.updater import Asset, SUMS_NAME, parse_semver, select_asset
+
+          version = os.environ['RELEASE_VERSION']
+          parse_semver(version)  # fail loudly on a malformed manifest version
+          directory = Path('release-assets')
+          files = sorted(p for p in directory.iterdir()
+                         if p.is_file() and p.name != SUMS_NAME)
+          if not files:
+              raise SystemExit('No installer assets found in release-assets')
+          names = {p.name for p in files}
+
+          # Ask the updater itself which filename each install must have. If the
+          # app changes its asset contract, this gate fails instead of quietly
+          # publishing a release nobody can update to.
+          candidates = [Asset(name=name, url='') for name in names]
+          combinations = (
+              ('windows', 'winui', 'x86_64'),
+              ('windows', 'gnome-windows', 'x86_64'),
+              ('linux', 'appimage', 'x86_64'),
+              ('macos', 'macos', 'x86_64'),
+              ('macos', 'macos', 'arm64'),
+          )
+          selected = set()
+          for system, frontend, arch in combinations:
+              match = select_asset(candidates, system, frontend, version, arch)
+              if match is None:
+                  raise SystemExit(
+                      f'Updater cannot select {system}/{frontend}/{arch} for '
+                      f'{version}; assets found: {sorted(names)}')
+              selected.add(match.name)
+          unselected = sorted(names - selected)
+          if unselected:
+              raise SystemExit(f'Asset names unexpected by the updater: {unselected}')
+
+          line = re.compile(r'^\s*([0-9a-fA-F]{64})\s+(?:\*\s*)?(.+?)\s*$')
+          sums = {}
+          for raw in (directory / SUMS_NAME).read_text(encoding='utf-8').splitlines():
+              match = line.match(raw)
+              if match:
+                  sums[match.group(2).strip()] = match.group(1).lower()
+          missing = sorted(names - sums.keys())
+          if missing:
+              raise SystemExit(f'{SUMS_NAME} has no entry for: {missing}')
+          extra = sorted(sums.keys() - names)
+          if extra:
+              raise SystemExit(f'{SUMS_NAME} lists non-existent assets: {extra}')
+          for path in files:
+              digest = hashlib.sha256()
+              with path.open('rb') as stream:
+                  for block in iter(lambda: stream.read(1 << 20), b''):
+                      digest.update(block)
+              if digest.hexdigest() != sums[path.name]:
+                  raise SystemExit(f'Checksum mismatch for {path.name}')
+
+          print(f'Validated {len(files)} assets for {version} against the updater contract')
+          PY
       - name: Publish only after all platform builds succeed
         shell: bash
         run: |

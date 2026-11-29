@@ -76,6 +76,19 @@ addition is build-only; subsequent version bumps publish automatically.
 
 See [release instructions](docs/RELEASING.md) for prereleases, manual build-only
 runs, checksums, platform baselines, and the current unsigned signing status.
+See [updating and rollback](docs/UPDATES.md) for channels, version authority,
+checksum verification and per-platform update behavior, and
+[uninstalling](docs/UNINSTALL.md) for removal commands and the data the Windows
+uninstallers delete.
+
+Frozen builds carry the Kaizen icon (`.ico` on Windows, `.icns` in the macOS
+bundle, `Icon=kaizen` with `packaging/kaizen.svg` in the AppImage) and a bundled
+`release.json` so the updater never guesses the desktop version. Every release
+publishes `SHA256SUMS.txt`, and CI refuses to publish unless it covers every
+installer and the asset names match what the updater expects. Asset filenames
+and the Inno AppIds are compatibility contracts: do not rename them for a
+released channel. Windows and macOS builds are unsigned (macOS is ad-hoc signed
+and not notarized), so normal OS approval prompts still apply.
 
 ## Application regression tests
 

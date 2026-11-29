@@ -58,6 +58,39 @@ verified on their respective platforms.
 - Fixing malformed previous JSON runs builds only; use a deliberate manual publish
   or a subsequent version bump after the manifest is valid.
 
+## Documentation
+
+- [Updating and rollback](UPDATES.md) — channels, version authority, checksum
+  verification, per-platform apply behavior and offline updates.
+- [Uninstalling](UNINSTALL.md) — per-platform removal commands and exactly what
+  each Windows uninstaller deletes (including user settings and history).
+
+## Icons, checksums and updater compatibility
+
+Frozen Windows executables take their icon from `packaging/kaizen.ico`, macOS
+bundles from `packaging/kaizen.icns`, and the AppImage desktop entry uses
+`Icon=kaizen` with `packaging/kaizen.svg` copied into the AppDir. Those artwork
+files are owned by the logo/icon wave; packaging only references them and never
+regenerates them.
+
+`SHA256SUMS.txt` is generated from the published installer assets. Before
+publishing, CI validates that every installer asset has a checksum entry, that
+no checksum names a missing file, that each hash actually matches, and that the
+filenames are exactly those `kaizen.updater.select_asset()` requests for each
+platform/frontend/architecture. A missing asset, stray checksum or hash mismatch
+fails the release job before any upload.
+
+The updater matches **exact asset names**:
+`Kaizen-<version>-windows-x64.exe`, `Kaizen-<version>-windows-gnome-x64.exe`,
+`Kaizen-<version>-linux-x86_64.AppImage`, `Kaizen-<version>-macos-x86_64.dmg`
+and `Kaizen-<version>-macos-arm64.dmg`. Inno upgrades by stable AppId (WinUI
+`34A12E6C-2891-4CCD-9720-0B10C2C8E390`, GNOME
+`FEB9606D-11D5-4756-9E24-44BD390C09D8`). Never rename a released asset or rotate
+an AppId for an existing channel: both are compatibility contracts, and breaking
+either strands installs that can no longer find or upgrade to a release. Frozen
+builds bundle `release.json` so the updater reports the desktop version;
+`kaizen.__version__` is the separate library version.
+
 Build dependencies: packaging/requirements.txt pins PyInstaller. Ubuntu/Homebrew/
 Chocolatey provide native GTK/FFmpeg packages. AppImage creation uses the upstream
 AppImage/appimagetool continuous tool, so OS packages/tooling can evolve between
