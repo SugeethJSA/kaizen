@@ -12,6 +12,13 @@ read-only Critic audit returns PASS. No worker builds; no worker commits.
 | D-004 | Two-lane scheduler, dry-run, resume, JSONL evidence ledger | `kaizen/pipeline.py`, `kaizen/manifest.py` | VERIFIED (verify.exit=0; Critic PASS 2026-11-27) |
 | D-005 | Sample-based VMAF measurement with bounded quality adjustment | `kaizen/quality.py` | VERIFIED (verify.exit=0; Critic PASS 2026-11-27) |
 | D-006 | Tests, one central verifier, README, references | `tests/*`, `tools/verify.py`, `README.md`, `docs/*` | VERIFIED (verify.exit=0; Critic PASS 2026-11-27) |
+| D-007 | Entire FFmpeg options list parsed into structured, human-readable entries (type, default, range, enums, description) with search; nothing raw-only | `kaizen/ffmpeg_options.py`, `tests/test_ffmpeg_options.py` | VERIFIED (verify.exit=0, 222 passed/6 skipped; Critic PASS 2026-11-30 after FAIL remediation) |
+| D-008 | Auto-updater core: GitHub Releases check, semver, platform asset selection, SHA256SUMS verification, staged download, per-platform apply, rollback-safe; no fabricated results | `kaizen/updater.py`, `tests/test_updater.py` | VERIFIED (verify.exit=0, 222 passed/6 skipped; Critic PASS 2026-11-30 after FAIL remediation + redirect-token fix) |
+| D-009 | Human-readable FFmpeg catalog UI in GTK | `kaizen/catalog_ui.py`, `kaizen/capabilities.py`, `docs/FFMPEG_COVERAGE.md` | IN_PROGRESS |
+| D-010 | Update + FFmpeg-options engine bridge + CLI wiring (no collision with encoding bridge) | `kaizen/__main__.py`, `kaizen/desktop_bridge.py`, `kaizen/update_bridge.py`, `packaging/engine.py`, `kaizen/update_cli.py` | IN_PROGRESS |
+| D-011 | GTK auto-update UI + wiring | `kaizen/update_ui.py`, `kaizen/gui.py`, `packaging/gtk_app.py`, `kaizen/__init__.py` | IN_PROGRESS |
+| D-012 | WinUI auto-update + app icon + readable FFmpeg options | `desktop/Program.cs`, `desktop/Kaizen.Desktop.csproj`, `desktop/Assets/*`, `desktop/app.manifest` | IN_PROGRESS |
+| D-013 | Beautiful generated logo + full icon set + packaging wiring + clean uninstaller + update/uninstall docs + CI | `packaging/*`, `tools/release/make_icons.py`, `.github/workflows/release.yml`, `docs/UPDATES.md`, `docs/UNINSTALL.md`, `docs/RELEASING.md`, `packaging/kaizen.svg`, `packaging/icons/*`, `packaging/kaizen.ico`, `packaging/kaizen.icns`, `packaging/kaizen.png` | IN_PROGRESS |
 
 ## Gate log
 
