@@ -27,6 +27,15 @@ No fabricated "AI generated" claim: the logo is handcrafted vector artwork
 `packaging/kaizen.ico` and `packaging/kaizen.icns`. Master rendered and inspected at 1024
 and 16 px; both legible.
 
+**[7 | 2026-11-30] DONE_VERIFIED → mother — mother (gate D-009 + D-010)**
+`tools/verify.py` exit=0 (243 passed, 6 skipped). Both Critics PASS after remediation
+(D-009 verbatim fidelity; D-010 honesty of phases/restart text). Committing D-by-D.
+
+**[6 | 2026-11-30] REQUEST → D-009, D-010 — mother (phase 3 dispatch)**
+D-009 owns GTK readable catalog (capabilities.py, catalog_ui.py, FFMPEG_COVERAGE.md);
+D-010 owns CLI/engine orchestration (__main__.py, desktop_bridge.py, update_bridge.py,
+packaging/engine.py, tests/test_update_bridge.py). D-007/D-008 committed separately.
+
 **[5 | 2026-11-30] DONE_VERIFIED → mother — mother (gate D-007 + D-008)**
 `tools/verify.py` exit=0 (222 passed, 6 skipped). Both Critics returned PASS after
 remediation. Register rows for D-007/D-008 flipped to VERIFIED. Committing D-by-D.
