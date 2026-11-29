@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Kaizen
+Comment=Local video optimisation and FFmpeg workbench
+Exec=Kaizen
+Icon=kaizen
+Terminal=false
+Categories=AudioVideo;Video;

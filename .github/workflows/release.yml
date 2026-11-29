@@ -1,0 +1,218 @@
+name: Desktop release
+
+on:
+  push:
+    branches: [main]
+    paths: [release.json]
+  pull_request:
+    paths:
+      - release.json
+      - .github/workflows/release.yml
+      - packaging/**
+      - tools/release/**
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the version in release.json after all builds pass
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  metadata:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.manifest.outputs.version }}
+      tag: ${{ steps.manifest.outputs.tag }}
+      numeric_version: ${{ steps.manifest.outputs.numeric_version }}
+      prerelease: ${{ steps.manifest.outputs.prerelease }}
+      publish: ${{ steps.trigger.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Validate release metadata
+        id: manifest
+        run: python tools/release/metadata.py
+      - name: Decide whether this is a new release
+        id: trigger
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BEFORE_SHA: ${{ github.event.before }}
+          MANUAL_PUBLISH: ${{ inputs.publish }}
+        run: |
+          python - <<'PY'
+          import json, os, subprocess
+          from pathlib import Path
+          publish = os.environ['EVENT_NAME'] == 'workflow_dispatch' and os.environ['MANUAL_PUBLISH'] == 'true'
+          if os.environ['EVENT_NAME'] == 'push':
+              previous = subprocess.run(['git','show',os.environ['BEFORE_SHA']+':release.json'],capture_output=True,text=True)
+              # Initial installation only builds; the next version change publishes.
+              if previous.returncode == 0:
+                  old = json.loads(previous.stdout.lstrip('\ufeff'))
+                  current = json.loads(Path('release.json').read_text(encoding='utf-8-sig'))
+                  publish = old['version'] != current['version']
+          with open(os.environ['GITHUB_OUTPUT'],'a') as output:
+              output.write('publish='+str(publish).lower()+'\n')
+          PY
+      - name: Refuse to overwrite an existing tag
+        if: steps.trigger.outputs.publish == 'true'
+        env:
+          RELEASE_TAG: ${{ steps.manifest.outputs.tag }}
+        run: |
+          if git rev-parse --verify "refs/tags/$RELEASE_TAG" >/dev/null 2>&1; then
+            echo 'This version already has a tag. Bump release.json instead of replacing it.' >&2
+            exit 1
+          fi
+
+  build:
+    needs: metadata
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-2022
+            target: windows-x64
+          - os: ubuntu-24.04
+            target: linux-x86_64
+          - os: macos-15-intel
+            target: macos-x86_64
+          - os: macos-15
+            target: macos-arm64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    env:
+      RELEASE_VERSION: ${{ needs.metadata.outputs.version }}
+      NUMERIC_VERSION: ${{ needs.metadata.outputs.numeric_version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        if: runner.os == 'Windows'
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-dotnet@v4
+        if: runner.os == 'Windows'
+        with:
+          dotnet-version: '8.0.x'
+      - name: Install Windows FFmpeg
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          choco install ffmpeg --no-progress -y
+          if ($LASTEXITCODE -ne 0) { throw 'FFmpeg installation failed' }
+          foreach ($tool in @('ffmpeg','ffprobe')) {
+            $binary = Get-ChildItem "$env:ChocolateyInstall/lib/ffmpeg" -Recurse -Filter "$tool.exe" | Where-Object Length -gt 1000000 | Select-Object -First 1
+            if (-not $binary) { throw "Real $tool binary not found; do not package a Chocolatey shim" }
+            "KAIZEN_$($tool.ToUpper())=$($binary.FullName)" >> $env:GITHUB_ENV
+          }
+          python -m pip install -r packaging/requirements.txt -r requirements-dev.txt
+      - name: Install Linux GTK and FFmpeg
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3-venv python3-gi python3-gi-cairo gir1.2-gtk-4.0 gir1.2-adw-1 libgirepository-1.0-1 ffmpeg xvfb
+          /usr/bin/python3 -m venv --system-site-packages .release-venv
+          echo "$GITHUB_WORKSPACE/.release-venv/bin" >> "$GITHUB_PATH"
+          .release-venv/bin/python -m pip install -r packaging/requirements.txt -r requirements-dev.txt
+      - name: Install macOS GTK and FFmpeg
+        if: runner.os == 'macOS'
+        run: |
+          brew install pygobject3 gtk4 libadwaita ffmpeg
+          formula="$(brew deps --direct pygobject3 | grep -E '^python(@[0-9.]+)?$' | head -n 1)"
+          if [ -z "$formula" ]; then echo 'Cannot determine the Python used by PyGObject' >&2; exit 1; fi
+          if [ "$formula" = python ]; then python_bin="$(brew --prefix python)/bin/python3";
+          else python_bin="$(brew --prefix "$formula")/bin/python${formula#python@}"; fi
+          "$python_bin" -m venv --system-site-packages .release-venv
+          echo "$GITHUB_WORKSPACE/.release-venv/bin" >> "$GITHUB_PATH"
+          echo "GI_TYPELIB_PATH=$(brew --prefix)/lib/girepository-1.0" >> "$GITHUB_ENV"
+          echo "DYLD_FALLBACK_LIBRARY_PATH=$(brew --prefix)/lib" >> "$GITHUB_ENV"
+          .release-venv/bin/python -m pip install -r packaging/requirements.txt -r requirements-dev.txt
+      - name: Run tests
+        run: python -m pytest -q
+      - name: Freeze engine / GTK application and bundled FFmpeg
+        run: python -m PyInstaller --noconfirm --clean packaging/kaizen.spec
+      - name: Package Windows installer
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          dotnet publish desktop/Kaizen.Desktop.csproj -c Release -r win-x64 --self-contained true -o build/windows "/p:Version=$env:RELEASE_VERSION" "/p:AssemblyVersion=$env:NUMERIC_VERSION.0" "/p:FileVersion=$env:NUMERIC_VERSION.0"
+          if ($LASTEXITCODE -ne 0) { throw 'WinUI publish failed' }
+          Copy-Item dist/kaizen-engine build/windows/engine -Recurse
+          & build/windows/engine/kaizen-engine.exe --self-test
+          if ($LASTEXITCODE -ne 0) { throw 'Bundled engine smoke test failed' }
+          $compiler = 'C:/Program Files (x86)/Inno Setup 6/ISCC.exe'
+          if (-not (Test-Path $compiler)) { throw 'Inno Setup is missing from the runner' }
+          & $compiler "/DAppVersion=$env:RELEASE_VERSION" "/DNumericVersion=$env:NUMERIC_VERSION" packaging/windows.iss
+          if ($LASTEXITCODE -ne 0) { throw 'Installer build failed' }
+      - name: Test and package Linux AppImage
+        if: runner.os == 'Linux'
+        run: |
+          dist/Kaizen/Kaizen --self-test
+          xvfb-run -a dist/Kaizen/Kaizen --gui-smoke-test
+          curl --fail --location --retry 3 -o "$RUNNER_TEMP/appimagetool" https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+          chmod +x "$RUNNER_TEMP/appimagetool"
+          python packaging/build_unix.py --appimagetool "$RUNNER_TEMP/appimagetool"
+          release-assets/*.AppImage --appimage-extract-and-run --self-test
+          xvfb-run -a release-assets/*.AppImage --appimage-extract-and-run --gui-smoke-test
+      - name: Test and package macOS DMG
+        if: runner.os == 'macOS'
+        run: |
+          dist/Kaizen.app/Contents/MacOS/Kaizen --self-test
+          dist/Kaizen.app/Contents/MacOS/Kaizen --gui-smoke-test
+          codesign --force --deep --sign - dist/Kaizen.app
+          python packaging/build_unix.py
+          hdiutil verify release-assets/*.dmg
+          hdiutil attach release-assets/*.dmg -nobrowse -mountpoint "$RUNNER_TEMP/kaizen-volume"
+          "$RUNNER_TEMP/kaizen-volume/Kaizen.app/Contents/MacOS/Kaizen" --self-test
+          hdiutil detach "$RUNNER_TEMP/kaizen-volume"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kaizen-${{ matrix.target }}
+          path: release-assets/*
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: [metadata, build]
+    if: needs.metadata.outputs.publish == 'true' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RELEASE_TAG: ${{ needs.metadata.outputs.tag }}
+      RELEASE_VERSION: ${{ needs.metadata.outputs.version }}
+      PRERELEASE: ${{ needs.metadata.outputs.prerelease }}
+      TARGET_SHA: ${{ github.sha }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: kaizen-*
+          path: release-assets
+          merge-multiple: true
+      - name: Prepare notes and checksums
+        run: |
+          python tools/release/metadata.py
+          cd release-assets
+          sha256sum *.exe *.AppImage *.dmg > SHA256SUMS.txt
+      - name: Publish only after all platform builds succeed
+        shell: bash
+        run: |
+          args=("$RELEASE_TAG" --target "$TARGET_SHA" --title "Kaizen $RELEASE_VERSION" --notes-file release-metadata/notes.md --draft)
+          if [ "$PRERELEASE" = true ]; then args+=(--prerelease); fi
+          gh release create "${args[@]}" release-assets/*
+          gh release edit "$RELEASE_TAG" --draft=false

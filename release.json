@@ -1,0 +1,5 @@
+{
+  "version": "0.1.0",
+  "release_notes": "Initial desktop preview.\n\n- Windows WinUI installer.\n- Linux AppImage and macOS GTK application.\n- Bundled encoding engine and FFmpeg tools.",
+  "prerelease": true
+}

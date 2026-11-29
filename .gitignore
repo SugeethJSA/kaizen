@@ -8,3 +8,8 @@ kaizen-desktop.json.tmp
 kaizen_manifest.jsonl
 .pytest_cache/
 test-runs/
+build/
+dist/
+release-assets/
+release-metadata/
+.release-venv/

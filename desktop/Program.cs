@@ -44,6 +44,7 @@ sealed class MainWindow : Window {
     bool busy;
     string diagnostics = "";
     static string FindRoot() {
+        if (File.Exists(Path.Combine(AppContext.BaseDirectory, "engine", "kaizen-engine.exe"))) return AppContext.BaseDirectory;
         for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir != null; dir = dir.Parent)
             if (Directory.Exists(Path.Combine(dir.FullName, "kaizen"))) return dir.FullName;
         return Environment.CurrentDirectory;
@@ -52,8 +53,15 @@ sealed class MainWindow : Window {
         Title = "Kaizen";
         AppWindow.Resize(new Windows.Graphics.SizeInt32(1120, 800));
         try { SystemBackdrop = new MicaBackdrop(); } catch { }
-        var path = configurationPath = Environment.GetEnvironmentVariable("KAIZEN_CONFIG") ?? Path.Combine(root, "kaizen-desktop.json");
+        var packaged = File.Exists(Path.Combine(AppContext.BaseDirectory, "engine", "kaizen-engine.exe"));
+        var userData = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Kaizen");
+        if (packaged) Directory.CreateDirectory(userData);
+        var path = configurationPath = Environment.GetEnvironmentVariable("KAIZEN_CONFIG") ?? (packaged ? Path.Combine(userData, "settings.json") : Path.Combine(root, "kaizen-desktop.json"));
         config = JsonNode.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "default-config.json")))!.AsObject();
+        if (packaged) {
+            config["output_dir"] = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), "Kaizen");
+            config["manifest"] = Path.Combine(userData, "history.jsonl");
+        }
         if (File.Exists(path)) {
             try {
                 var saved = JsonNode.Parse(File.ReadAllText(path))!.AsObject();
@@ -210,12 +218,19 @@ sealed class MainWindow : Window {
         config["output_dir"] = output.Text; config["inputs"] = new JsonArray(sources.Select(x => (JsonNode?)JsonValue.Create(x)).ToArray());
         var json = config.ToJsonString(); await ValidateConfiguration(json); var path = configurationPath; var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp"; await File.WriteAllTextAsync(temporary, json); File.Move(temporary, path, true); return json;
     }
-    async Task ValidateConfiguration(string json) {
-        var info = new ProcessStartInfo(Environment.GetEnvironmentVariable("KAIZEN_PYTHON") ?? "python") {
+    ProcessStartInfo EngineProcess(bool validate = false) {
+        var bundled = Path.Combine(AppContext.BaseDirectory, "engine", "kaizen-engine.exe");
+        bool frozen = File.Exists(bundled);
+        var info = new ProcessStartInfo(frozen ? bundled : Environment.GetEnvironmentVariable("KAIZEN_PYTHON") ?? "python") {
             WorkingDirectory = root, UseShellExecute = false, CreateNoWindow = true,
             RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true
         };
-        foreach (var arg in new[] { "-u", "-m", "kaizen.desktop_bridge", "--validate" }) info.ArgumentList.Add(arg);
+        if (!frozen) foreach (var arg in new[] { "-u", "-m", "kaizen.desktop_bridge" }) info.ArgumentList.Add(arg);
+        if (validate) info.ArgumentList.Add("--validate");
+        return info;
+    }
+    async Task ValidateConfiguration(string json) {
+        var info = EngineProcess(validate: true);
         using var validation = Process.Start(info) ?? throw new InvalidOperationException("Could not validate settings.");
         await validation.StandardInput.WriteLineAsync(json); validation.StandardInput.Close();
         var outputTask = validation.StandardOutput.ReadToEndAsync(); var errorTask = validation.StandardError.ReadToEndAsync();
@@ -233,8 +248,7 @@ sealed class MainWindow : Window {
         try {
             busy = true; Refresh(); var json = await SaveConfig(); encodingLanes.Clear(); busy = true; Refresh(); foreach (var control in controls.Values.OfType<Control>()) control.IsEnabled = false; output.IsEnabled = false; stop.IsEnabled = liveStop.IsEnabled = true; log.Text = ""; durations.Clear(); diagnostics = "";
             status.Text = liveSummary.Text = "Checking available encoders…";
-            var info = new ProcessStartInfo(Environment.GetEnvironmentVariable("KAIZEN_PYTHON") ?? "python") { WorkingDirectory = root, UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = true };
-            info.ArgumentList.Add("-u"); info.ArgumentList.Add("-m"); info.ArgumentList.Add("kaizen.desktop_bridge");
+            var info = EngineProcess();
             worker = Process.Start(info) ?? throw new Exception("Could not start the encoding engine.");
             await worker.StandardInput.WriteLineAsync(json); await worker.StandardInput.FlushAsync();
             var errorTask = Task.Run(async () => { while (await worker.StandardError.ReadLineAsync() is { } line) { diagnostics = (diagnostics + line + "\n"); if (diagnostics.Length > 6000) diagnostics = diagnostics[^6000..]; } });
