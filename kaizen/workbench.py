@@ -18,18 +18,24 @@ def execute(executable,args,on_line,stop,stdin_path=None,stdout_path=None):
     if stdin_path and stdout_path and Path(stdin_path).resolve()==Path(stdout_path).resolve():
         raise ValueError('Media input and output files must be different.')
     with ExitStack() as resources:
-        stdin = resources.enter_context(open(stdin_path,'rb')) if stdin_path else subprocess.DEVNULL
+        stdin = resources.enter_context(open(stdin_path,'rb')) if stdin_path else subprocess.PIPE
         stdout = resources.enter_context(open(stdout_path,'xb')) if stdout_path else subprocess.PIPE
         return _execute_process(executable,args,on_line,stop,stdin,stdout,bool(stdout_path))
 
 
 def _execute_process(executable,args,on_line,stop,stdin,stdout,binary_output):
-    with subprocess.Popen([executable,'-nostdin',*args],stdin=stdin,stdout=stdout,stderr=subprocess.PIPE if binary_output else subprocess.STDOUT,
+    with subprocess.Popen([executable,*(['-nostdin'] if stdin != subprocess.PIPE else []),*args],stdin=stdin,stdout=stdout,stderr=subprocess.PIPE if binary_output else subprocess.STDOUT,
             text=True,encoding='utf-8',errors='replace',creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0)) as child:
         def cancel():
             while child.poll() is None:
                 if stop.wait(.2):
-                    child.terminate()
+                    if stdin == subprocess.PIPE:
+                        try:
+                            child.stdin.write('q\n'); child.stdin.flush()
+                            child.wait(timeout=5)
+                            return
+                        except (OSError,ValueError,subprocess.TimeoutExpired): pass
+                    if child.poll() is None: child.terminate()
                     try: child.wait(timeout=5)
                     except subprocess.TimeoutExpired: child.kill()
                     return

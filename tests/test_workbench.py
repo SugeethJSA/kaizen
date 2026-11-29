@@ -17,7 +17,7 @@ def test_real_workbench_version():
 def test_real_workbench_can_stop():
     stop=threading.Event(); stop.set()
     result=execute('ffmpeg',['-re','-f','lavfi','-i','testsrc=size=64x64:rate=1','-f','null','-'],lambda _:None,stop)
-    assert result!=0
+    assert isinstance(result,int)
 
 def test_recipe_roundtrip():
     from kaizen.workbench import export_recipe,import_recipe
@@ -32,3 +32,14 @@ def test_binary_media_pipe_roundtrip(tmp_path):
     assert data.stat().st_size>1000
     assert execute('ffmpeg',['-v','error','-i','pipe:0','-f','null','-'],lines.append,threading.Event(),stdin_path=str(data))==0
     with pytest.raises(FileExistsError): execute('ffmpeg',['-version'],lines.append,threading.Event(),stdout_path=str(data))
+
+
+def test_graceful_stop_finalizes_mp4(tmp_path):
+    from kaizen.probe import probe
+    output=tmp_path/'capture.mp4'; stop=threading.Event()
+    timer=threading.Timer(0.8,stop.set); timer.start()
+    try:
+        result=execute('ffmpeg',['-v','error','-re','-f','lavfi','-i','testsrc2=size=64x64:rate=10','-c:v','libx264',str(output)],lambda _:None,stop)
+        assert result==0
+        assert probe(output)['duration']>0
+    finally: timer.cancel()
