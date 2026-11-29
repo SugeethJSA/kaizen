@@ -127,12 +127,9 @@ jobs:
       - name: Install macOS GTK and FFmpeg
         if: runner.os == 'macOS'
         run: |
-          brew install pygobject3 gtk4 libadwaita ffmpeg
-          formula="$(brew deps --direct pygobject3 | grep -E '^python(@[0-9.]+)?$' | head -n 1)"
-          if [ -z "$formula" ]; then echo 'Cannot determine the Python used by PyGObject' >&2; exit 1; fi
-          if [ "$formula" = python ]; then python_bin="$(brew --prefix python)/bin/python3";
-          else python_bin="$(brew --prefix "$formula")/bin/python${formula#python@}"; fi
-          "$python_bin" -m venv --system-site-packages .release-venv
+          brew install python@3.14 pygobject3 gtk4 libadwaita ffmpeg
+          "$(brew --prefix python@3.14)/bin/python3.14" -m venv --system-site-packages .release-venv
+          .release-venv/bin/python -c "import gi; gi.require_version('Gtk', '4.0'); gi.require_version('Adw', '1'); from gi.repository import Gtk, Adw"
           echo "$GITHUB_WORKSPACE/.release-venv/bin" >> "$GITHUB_PATH"
           echo "GI_TYPELIB_PATH=$(brew --prefix)/lib/girepository-1.0" >> "$GITHUB_ENV"
           echo "DYLD_FALLBACK_LIBRARY_PATH=$(brew --prefix)/lib" >> "$GITHUB_ENV"

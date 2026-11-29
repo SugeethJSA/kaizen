@@ -22,8 +22,10 @@ def test_no_missing_locations():
     with pytest.raises(ValueError): compose(['in.mp4'],[''])
 
 def test_real_installed_encoder_discovery():
-    options=parse_options(discover('ffmpeg','Encoders','hevc_qsv'))
-    assert any(option.name=='preset' and 'slow' in option.choices for option in options)
+    # QSV is not built on macOS; exercise a software encoder on every platform.
+    options=parse_options(discover('ffmpeg','Encoders','libx265'))
+    assert any(option.name=='preset' for option in options)
+    assert any(option.name=='x265-params' for option in options)
 
 def test_cli_flags_and_stream_specifiers():
     from kaizen.visual_job import option_tokens
