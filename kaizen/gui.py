@@ -287,7 +287,7 @@ def launch(cfg, *, test_hook=None):
             sidebar = Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE, valign=Gtk.Align.FILL)
             sidebar.add_css_class('navigation-sidebar')
             nav_rows = {}
-            for name, title in [('queue', 'Videos'), ('destination', 'Destination'), ('tracking', 'Live encoding'), ('settings', 'Settings'), ('capabilities', 'FFmpeg features'), ('workbench', 'FFmpeg workbench'), ('visual-job', 'Visual job builder'), ('workflows', 'Media workflows')]:
+            for name, title in [('queue', 'Videos'), ('destination', 'Destination'), ('tracking', 'Live encoding'), ('settings', 'Settings'), ('capabilities', 'FFmpeg features'), ('workbench', 'FFmpeg workbench'), ('visual-job', 'Visual job builder'), ('workflows', 'Media workflows'), ('inspection', 'Inspect & metadata')]:
                 nav_row = Gtk.ListBoxRow()
                 nav_row.set_child(Gtk.Label(label=title, xalign=0))
                 nav_row.page_name = name
@@ -315,6 +315,10 @@ def launch(cfg, *, test_hook=None):
             def review_job(args):
                 self.workbench_state['set_arguments'](args)
                 stack.set_visible_child_name('workbench')
+            from .inspection import build_inspection
+            inspection_scroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
+            inspection_scroll.set_child(build_inspection(cfg.ffprobe, review_job))
+            stack.add_titled(inspection_scroll, 'inspection', 'Inspect & metadata')
             from .workflows import build_workflows
             workflows = build_workflows(review_job)
             workflows_scroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
