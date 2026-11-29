@@ -2,6 +2,8 @@
 import json
 import subprocess
 import threading
+from contextlib import ExitStack
+from pathlib import Path
 
 
 def parse_arguments(text):
@@ -12,8 +14,17 @@ def parse_arguments(text):
     return args
 
 
-def execute(executable,args,on_line,stop):
-    with subprocess.Popen([executable,'-nostdin',*args],stdout=subprocess.PIPE,stderr=subprocess.STDOUT,
+def execute(executable,args,on_line,stop,stdin_path=None,stdout_path=None):
+    if stdin_path and stdout_path and Path(stdin_path).resolve()==Path(stdout_path).resolve():
+        raise ValueError('Media input and output files must be different.')
+    with ExitStack() as resources:
+        stdin = resources.enter_context(open(stdin_path,'rb')) if stdin_path else subprocess.DEVNULL
+        stdout = resources.enter_context(open(stdout_path,'xb')) if stdout_path else subprocess.PIPE
+        return _execute_process(executable,args,on_line,stop,stdin,stdout,bool(stdout_path))
+
+
+def _execute_process(executable,args,on_line,stop,stdin,stdout,binary_output):
+    with subprocess.Popen([executable,'-nostdin',*args],stdin=stdin,stdout=stdout,stderr=subprocess.PIPE if binary_output else subprocess.STDOUT,
             text=True,encoding='utf-8',errors='replace',creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0)) as child:
         def cancel():
             while child.poll() is None:
@@ -24,15 +35,30 @@ def execute(executable,args,on_line,stop):
                     return
         watcher=threading.Thread(target=cancel,daemon=True); watcher.start()
         try:
-            for line in child.stdout: on_line(line)
+            for line in (child.stderr if binary_output else child.stdout): on_line(line)
             return child.wait()
         finally:
             if child.poll() is None: child.terminate(); child.wait()
             watcher.join(timeout=6)
 
 
+def export_recipe(args,stdin_path='',stdout_path=''):
+    parse_arguments(json.dumps(args))
+    return json.dumps({'schema':1,'arguments':args,'stdin_file':stdin_path,'stdout_file':stdout_path},indent=2)
+
+
+def import_recipe(text):
+    recipe=json.loads(text)
+    if not isinstance(recipe,dict) or recipe.get('schema')!=1:
+        raise ValueError('Expected a Kaizen recipe with schema 1.')
+    parse_arguments(json.dumps(recipe.get('arguments')))
+    for key in ('stdin_file','stdout_file'):
+        if not isinstance(recipe.get(key,''),str): raise ValueError('Recipe media paths must be strings.')
+    return recipe
+
+
 def build_workbench(executable):
-    from gi.repository import Gtk, GLib
+    from gi.repository import Gtk, GLib, Adw
     import queue
     page=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=16,margin_top=24,margin_bottom=24,margin_start=24,margin_end=24)
     title=Gtk.Label(label='FFmpeg workbench',xalign=0); title.add_css_class('title-1'); page.append(title)
@@ -41,6 +67,13 @@ def build_workbench(executable):
     editor=Gtk.TextView(monospace=True,wrap_mode=Gtk.WrapMode.WORD_CHAR)
     editor.get_buffer().set_text('["-hide_banner", "-version"]')
     edit_scroll=Gtk.ScrolledWindow(min_content_height=140); edit_scroll.set_child(editor); page.append(edit_scroll)
+    io=Adw.PreferencesGroup(title='Media pipes',description='Optional. Use pipe:0 or pipe:1 in the job. Binary output creates a new file and never overwrites an existing file.')
+    stdin_file=Adw.EntryRow(title='Read binary stdin from file (optional)')
+    stdout_file=Adw.EntryRow(title='Save binary stdout to new file (optional)')
+    io.add(stdin_file); io.add(stdout_file); page.append(io)
+    recipes=Gtk.Box(spacing=12)
+    load_recipe=Gtk.Button(label='Import recipe'); save_recipe=Gtk.Button(label='Export recipe')
+    recipes.append(load_recipe); recipes.append(save_recipe); page.append(recipes)
     preview=Gtk.Label(xalign=0,wrap=True,selectable=True); page.append(preview)
     status=Gtk.Label(label='Ready',xalign=0,wrap=True); page.append(status)
     actions=Gtk.Box(spacing=12); run=Gtk.Button(label='Run FFmpeg'); run.add_css_class('suggested-action'); cancel=Gtk.Button(label='Stop job',sensitive=False)
@@ -70,16 +103,39 @@ def build_workbench(executable):
         if state['busy']: return
         try: args=arguments()
         except ValueError as exc: status.set_text(str(exc)); return
+        input_path=stdin_file.get_text().strip() or None
+        output_path=stdout_file.get_text().strip() or None
         state['busy']=True; stop.clear(); run.set_sensitive(False); cancel.set_sensitive(True); editor.set_editable(False)
         output.get_buffer().set_text(''); status.set_text('FFmpeg is running…')
         def line(value):
             try: events.put_nowait(('line',value))
             except queue.Full: pass
         def work():
-            try: code=execute(executable,args,line,stop); result=f'Job stopped · exit {code}' if stop.is_set() else f'Job finished · exit {code}'
+            try: code=execute(executable,args,line,stop,input_path,output_path); result=f'Job stopped · exit {code}' if stop.is_set() else f'Job finished · exit {code}'
             except Exception as exc: result='Job failed: '+str(exc)
             events.put(('done',result))
         state['thread']=threading.Thread(target=work,daemon=False); state['thread'].start()
+    def recipe_dialog(_button,save=False):
+        if state['busy']: return
+        dialog=Gtk.FileChooserNative(title='Export recipe' if save else 'Import recipe',transient_for=page.get_root(),
+            action=Gtk.FileChooserAction.SAVE if save else Gtk.FileChooserAction.OPEN,accept_label='Save' if save else 'Open',cancel_label='Cancel')
+        def response(dialog,code):
+            try:
+                if code==Gtk.ResponseType.ACCEPT and dialog.get_file() and dialog.get_file().get_path():
+                    path=Path(dialog.get_file().get_path())
+                    if save:
+                        path.write_text(export_recipe(arguments(),stdin_file.get_text(),stdout_file.get_text()),encoding='utf-8')
+                        status.set_text('Recipe saved.')
+                    else:
+                        recipe=import_recipe(path.read_text(encoding='utf-8'))
+                        editor.get_buffer().set_text(json.dumps(recipe['arguments'],indent=2))
+                        stdin_file.set_text(recipe.get('stdin_file','')); stdout_file.set_text(recipe.get('stdout_file',''))
+                        status.set_text('Recipe loaded. Review before running.')
+            except (OSError,ValueError) as exc: status.set_text(str(exc))
+            finally: dialog.destroy()
+        dialog.connect('response',response); dialog.show(); page._recipe_dialog=dialog
+    load_recipe.connect('clicked',recipe_dialog)
+    save_recipe.connect('clicked',lambda button:recipe_dialog(button,True))
     state['set_arguments'] = lambda args: editor.get_buffer().set_text(json.dumps(args, indent=2))
     run.connect('clicked',start); cancel.connect('clicked',lambda *_: stop.set()); validate()
     return page,state

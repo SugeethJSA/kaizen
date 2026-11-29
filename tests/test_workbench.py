@@ -18,3 +18,17 @@ def test_real_workbench_can_stop():
     stop=threading.Event(); stop.set()
     result=execute('ffmpeg',['-re','-f','lavfi','-i','testsrc=size=64x64:rate=1','-f','null','-'],lambda _:None,stop)
     assert result!=0
+
+def test_recipe_roundtrip():
+    from kaizen.workbench import export_recipe,import_recipe
+    args=['-i','path with spaces.mp4','-vf','scale=320:-2','out.mp4']
+    assert import_recipe(export_recipe(args,'in.nut','out.nut'))['arguments']==args
+    with pytest.raises(ValueError): import_recipe('{"schema":99}')
+
+def test_binary_media_pipe_roundtrip(tmp_path):
+    from kaizen.workbench import execute
+    data=tmp_path/'media.nut'; lines=[]
+    assert execute('ffmpeg',['-v','error','-f','lavfi','-i','testsrc2=size=64x64:rate=5','-t','1','-c:v','rawvideo','-f','nut','pipe:1'],lines.append,threading.Event(),stdout_path=str(data))==0
+    assert data.stat().st_size>1000
+    assert execute('ffmpeg',['-v','error','-i','pipe:0','-f','null','-'],lines.append,threading.Event(),stdin_path=str(data))==0
+    with pytest.raises(FileExistsError): execute('ffmpeg',['-version'],lines.append,threading.Event(),stdout_path=str(data))
