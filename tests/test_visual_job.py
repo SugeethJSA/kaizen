@@ -24,3 +24,12 @@ def test_no_missing_locations():
 def test_real_installed_encoder_discovery():
     options=parse_options(discover('ffmpeg','Encoders','hevc_qsv'))
     assert any(option.name=='preset' and 'slow' in option.choices for option in options)
+
+def test_cli_flags_and_stream_specifiers():
+    from kaizen.visual_job import option_tokens
+    options=parse_options('-y                  overwrite output files\n-ss <time_off>      start time\n')
+    assert options[0].name=='y' and options[0].kind=='flag'
+    assert options[1].name=='ss'
+    assert option_tokens('an',None)==['-an']
+    args=compose(['in.mp4'],['out.mp4'],[('n',None)],[],[(0,'c:v:0','libx265'),(0,'an',None)])
+    assert args==['-hide_banner','-n','-i','in.mp4','-c:v:0','libx265','-an','out.mp4']

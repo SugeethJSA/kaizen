@@ -10,6 +10,13 @@ class Workflow:
     arguments: tuple
 
 WORKFLOWS = [
+    Workflow('Video · Pixel format', 'Convert pixel format with a selected encoder. Encoder support is checked by FFmpeg.',
+        ('Input','Output','Video codec','Pixel format'), ('-i','{Input}','-c:v','{Video codec}','-pix_fmt','{Pixel format}','-c:a','copy','{Output}')),
+    Workflow('Audio · Sample and channel format', 'Set sample format, sample rate and channel layout with a compatible audio codec.',
+        ('Input','Output','Audio codec','Sample format','Sample rate','Channel layout'), ('-i','{Input}','-vn','-c:a','{Audio codec}','-sample_fmt','{Sample format}','-ar','{Sample rate}','-channel_layout','{Channel layout}','{Output}')),
+    Workflow('Subtitles · Add track', 'Mux a subtitle file as a new track. Select a codec compatible with the output container.',
+        ('Input','Subtitle file','Output','Subtitle codec'), ('-i','{Input}','-i','{Subtitle file}','-map','0','-map','1:0','-c','copy','-c:s','{Subtitle codec}','{Output}')),
+
     Workflow('Video · Encode', 'Encode video with a selected codec and copy compatible audio.',
         ('Input','Output','Video codec'), ('-i','{Input}','-c:v','{Video codec}','-c:a','copy','{Output}')),
     Workflow('Container · Remux', 'Change the container without re-encoding streams. Destination compatibility still applies.',
@@ -74,10 +81,22 @@ def build_workflows(send_to_workbench):
         while fields.get_first_child(): fields.remove(fields.get_first_child())
         values.clear(); workflow=WORKFLOWS[picker.get_selected()]; description.set_text(workflow.description); status.set_text('')
         group=Adw.PreferencesGroup()
-        defaults={'Video codec':'libx265','Audio codec':'aac','Start':'0','Duration':'10','Width':'1280','Height':'-2','X':'10','Y':'10','Frame rate':'30'}
+        defaults={'Pixel format':'yuv420p','Sample format':'s16','Sample rate':'48000','Channel layout':'stereo','Subtitle codec':'srt','Video codec':'libx265','Audio codec':'aac','Start':'0','Duration':'10','Width':'1280','Height':'-2','X':'10','Y':'10','Frame rate':'30'}
         for name in workflow.fields:
-            row=Adw.EntryRow(title=name,text=defaults.get(name,'')); values[name]=row
-            if name in ('Input','Second input','Concat list','Output'):
+            dropdowns={
+                'Video codec':['libx265','libx264','hevc_qsv','hevc_nvenc','av1_qsv','libsvtav1','copy'],
+                'Audio codec':['aac','libopus','flac','pcm_s16le','copy'],
+                'Subtitle codec':['srt','ass','mov_text','webvtt','copy'],
+                'Pixel format':['yuv420p','yuv420p10le','yuv422p','yuv444p','nv12','p010le','rgb24'],
+                'Sample format':['u8','s16','s32','s64','flt','dbl','u8p','s16p','s32p','s64p','fltp','dblp'],
+                'Channel layout':['mono','stereo','2.1','3.0','4.0','5.0','5.1','7.1'],
+            }
+            if name in dropdowns:
+                row=Adw.ComboRow(title=name,model=Gtk.StringList.new(dropdowns[name]))
+                row.set_selected(dropdowns[name].index(defaults.get(name,dropdowns[name][0])))
+            else: row=Adw.EntryRow(title=name,text=defaults.get(name,''))
+            values[name]=row
+            if name in ('Input','Second input','Concat list','Subtitle file','Output'):
                 button=Gtk.Button(icon_name='folder-open-symbolic',valign=Gtk.Align.CENTER,tooltip_text='Choose '+name.lower())
                 def choose(_button,row=row,name=name):
                     action=Gtk.FileChooserAction.SAVE if name=='Output' else Gtk.FileChooserAction.OPEN
@@ -93,7 +112,7 @@ def build_workflows(send_to_workbench):
     picker.connect('notify::selected',render); render()
     review=Gtk.Button(label='Review job in workbench',halign=Gtk.Align.END); review.add_css_class('suggested-action'); page.append(review)
     def compose(*_):
-        try: send_to_workbench(compose_workflow(WORKFLOWS[picker.get_selected()],{name:row.get_text() for name,row in values.items()}))
+        try: send_to_workbench(compose_workflow(WORKFLOWS[picker.get_selected()],{name:row.get_selected_item().get_string() if isinstance(row,Adw.ComboRow) else row.get_text() for name,row in values.items()}))
         except ValueError as exc: status.set_text(str(exc))
     review.connect('clicked',compose)
     return page

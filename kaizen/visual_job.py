@@ -19,6 +19,13 @@ def parse_options(text):
             if name in seen:
                 current=None; continue
             current=Option(name,kind,description); options.append(current); seen.add(name)
+        elif line.startswith('-'):
+            cli=re.match(r'^-([A-Za-z0-9_?:.-]+)(?:\s+<([^>]*)>)?\s{2,}(.+)$',line)
+            if cli and cli[1] not in seen:
+                name,kind,description=cli.groups()
+                current=Option(name,kind or 'flag',description)
+                options.append(current); seen.add(name)
+            else: current=None
         elif current:
             choice=re.match(r'^\s{5,}(\S+)\s+(-?\d+|0x[0-9a-fA-F]+)\s+',line)
             if choice and choice[1] not in current.choices: current.choices.append(choice[1])
@@ -29,6 +36,7 @@ def parse_options(text):
 def option_tokens(name,value):
     if not re.fullmatch(r'[A-Za-z0-9_][A-Za-z0-9_:.-]*',name):
         raise ValueError('Invalid option name')
+    if value is None: return ['-'+name]
     if '\0' in value: raise ValueError('Options cannot contain null characters')
     return ['-'+name,value]
 
@@ -94,12 +102,18 @@ def build_visual_job(executable,send_to_workbench):
                 scope.set_selected(2)
                 target=Gtk.SpinButton.new_with_range(1,100,1)
                 target.set_tooltip_text('Input or output number (starts at 1)')
+                specifier=Gtk.Entry(placeholder_text='Optional stream specifier, e.g. v:0 or a:1')
                 if option.choices:
                     value=Gtk.DropDown.new_from_strings(option.choices)
                 elif option.kind=='boolean': value=Gtk.DropDown.new_from_strings(['true','false','auto'])
+                elif option.kind=='flag':
+                    value=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=6)
+                    value.flag=Gtk.CheckButton(label='No value (flag)',active=True)
+                    value.entry=Gtk.Entry(placeholder_text='Value, if this option requires one')
+                    value.append(value.flag); value.append(value.entry)
                 else: value=Gtk.Entry(placeholder_text=option.kind)
-                container.append(enabled); container.append(scope); container.append(target); container.append(value)
-                selected.append((option,enabled,scope,target,value)); selected_group.add(container)
+                container.append(enabled); container.append(scope); container.append(target); container.append(specifier); container.append(value)
+                selected.append((option,enabled,scope,target,value,specifier)); selected_group.add(container)
             add.connect('clicked',select); row.add_suffix(add); controls.append(row)
         status.set_text(f'{len(catalog)} discovered options · {len(matches)} match · showing up to 50; search to narrow.')
     search.connect('search-changed',render)
@@ -120,15 +134,16 @@ def build_visual_job(executable,send_to_workbench):
     def build(*_):
         try:
             global_opts=[]; input_opts=[]; output_opts=[]
-            for option,enabled,scope,target,value in selected:
+            for option,enabled,scope,target,value,specifier in selected:
                 if not enabled.get_active(): continue
-                text=value.get_selected_item().get_string() if isinstance(value,Gtk.DropDown) else value.get_text()
+                text=(None if value.flag.get_active() else value.entry.get_text()) if hasattr(value,'flag') else value.get_selected_item().get_string() if isinstance(value,Gtk.DropDown) else value.get_text()
+                option_name=option.name+(':'+specifier.get_text().strip() if specifier.get_text().strip() else '')
                 index=int(target.get_value())-1; where=scope.get_selected()
-                if where==0: global_opts.append((option.name,text))
+                if where==0: global_opts.append((option_name,text))
                 else:
                     count=len(input_rows) if where==1 else len(output_rows)
                     if index>=count: raise ValueError(f'{option.name}: selected location does not exist')
-                    (input_opts if where==1 else output_opts).append((index,option.name,text))
+                    (input_opts if where==1 else output_opts).append((index,option_name,text))
             if category.get_selected_item().get_string()=='Filters' and any(enabled.get_active() for _,enabled,*_ in selected):
                 raise ValueError('Filter parameters belong inside -vf/-af or -filter_complex, not as top-level flags. Use the workbench argument editor for this job.')
             args=compose([r.get_text() for r in input_rows],[r.get_text() for r in output_rows],global_opts,input_opts,output_opts)

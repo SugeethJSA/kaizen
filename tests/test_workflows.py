@@ -10,6 +10,6 @@ def test_all_workflow_forms_generate_complete_jobs(workflow):
     with pytest.raises(ValueError): compose_workflow(workflow,{})
 
 def test_literal_braces_in_paths_are_not_interpolated():
-    workflow=WORKFLOWS[0]
+    workflow=next(w for w in WORKFLOWS if w.title=='Video · Encode')
     args=compose_workflow(workflow,{'Input':'C:/media/{Output}.mp4','Output':'out.mp4','Video codec':'libx265'})
     assert 'C:/media/{Output}.mp4' in args
