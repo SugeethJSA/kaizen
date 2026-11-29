@@ -120,3 +120,14 @@ def test_winui_defaults_match_backend_schema():
     from dataclasses import asdict
     defaults=json.loads((Path(__file__).resolve().parents[1]/'desktop'/'default-config.json').read_text())
     assert defaults==asdict(Config())
+
+def test_bridge_validation_does_not_start_encoding(tmp_path):
+    config={'inputs':[str(tmp_path/'missing.mp4')],'gpu_encoder':'auto'}
+    result=subprocess.run([sys.executable,'-m','kaizen.desktop_bridge','--validate'],input=json.dumps(config)+'\n',capture_output=True,text=True,timeout=10)
+    assert result.returncode==0
+    assert json.loads(result.stdout)=={'type':'valid'}
+    assert result.stderr==''
+
+@pytest.mark.parametrize('kwargs',[{'gpu_encoder':'hevc_qsv','gpu_preset':'p7'}, {'cpu_crf':28.5}, {'target_vmaf':float('nan')}, {'cpu_encoder':'bad'}, {'audio_bitrate':'oops'}])
+def test_shared_validation_rejects_invalid_settings(kwargs):
+    with pytest.raises(ValueError): Config(**kwargs)

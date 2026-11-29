@@ -17,6 +17,9 @@ def main():
     stop = threading.Event()
     try:
         cfg = Config(**json.loads(sys.stdin.readline()))
+        if '--validate' in sys.argv:
+            emit({'type':'valid'})
+            return 0
         def controls():
             for line in sys.stdin:
                 if line.strip() == 'stop':

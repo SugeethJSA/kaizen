@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import math
+import re
 from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 
@@ -53,6 +55,33 @@ class Config:
     ffprobe: str = "ffprobe"
 
     def __post_init__(self) -> None:
+        for name in ('dry_run','resume'):
+            if type(getattr(self,name)) is not bool: raise ValueError(f'{name} must be true or false')
+        if not self.ffmpeg or not self.ffprobe: raise ValueError('FFmpeg and FFprobe executable paths cannot be empty')
+        integer_fields=('cpu_crf','gpu_quality','max_adjustments','cpu_bframes','gpu_bframes',
+                        'cpu_lookahead','gpu_lookahead','cpu_aq_mode','nvenc_aq_strength','gop_size')
+        for name in integer_fields:
+            if type(getattr(self,name)) is not int: raise ValueError(f'{name} must be a whole number')
+        for name in ('sample_seconds','target_vmaf','cpu_aq_strength'):
+            value=getattr(self,name)
+            if isinstance(value,bool) or not isinstance(value,(int,float)) or not math.isfinite(value):
+                raise ValueError(f'{name} must be a finite number')
+        if not isinstance(self.lanes,list) or not isinstance(self.inputs,list):
+            raise ValueError('inputs and lanes must be lists')
+        if not all(isinstance(item,str) for item in self.inputs+self.lanes):
+            raise ValueError('inputs and lanes must contain strings')
+        for name in ('output_dir','manifest','ffmpeg','ffprobe','cpu_encoder','cpu_preset','gpu_encoder','gpu_preset',
+                     'audio_bitrate','cpu_tune','cpu_x265_params','audio_mode','nvenc_multipass','nvenc_b_ref_mode',
+                     'nvenc_spatial_aq','nvenc_temporal_aq','qsv_adaptive_i','qsv_adaptive_b','qsv_rdo'):
+            value=getattr(self,name)
+            if not isinstance(value,str) or '\0' in value: raise ValueError(f'{name} must be text without null characters')
+        if self.cpu_encoder!='libx265': raise ValueError('Guided CPU encoding supports libx265; use the workbench for other codecs')
+        if not re.fullmatch(r'[1-9][0-9]*[kKmM]?',self.audio_bitrate): raise ValueError('Invalid audio bitrate')
+        presets={'auto':{'auto'},'hevc_nvenc':{'auto',*[f'p{i}' for i in range(1,8)]},
+                 'hevc_qsv':{'auto','veryfast','faster','fast','medium','slow','slower','veryslow'},
+                 'hevc_videotoolbox':{'auto','default'}}
+        if self.gpu_encoder in presets and self.gpu_preset not in presets[self.gpu_encoder]:
+            raise ValueError('GPU preset does not match the selected encoder; choose an encoder explicitly to customize its preset')
         for name, low, high in (("cpu_bframes", -1, 16), ("gpu_bframes", -1, 16),
                                 ("cpu_lookahead", -1, 250), ("gpu_lookahead", -1, 250),
                                 ("cpu_aq_mode", -1, 4), ("cpu_aq_strength", -1, 3),

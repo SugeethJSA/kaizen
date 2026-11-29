@@ -112,3 +112,19 @@ The live stop button now precedes expandable diagnostics. Queue rows have explic
 Remove controls, disabled while encoding; busy queue/destination actions explain
 why they are unavailable. Remaining free-text tri-state/NVENC modes are validated
 before saving. A final visual/scaling pass remains outstanding after these changes.
+
+
+## Final implementation and interaction follow-up — 2026-11-29
+
+- Save/start now validate through the shared backend schema before file writes.
+- Native test configurations can use KAIZEN_CONFIG without changing normal settings.
+- Pending lifecycle/log events use a bounded 512-event channel with backpressure;
+  progress is coalesced per lane. Completion yields between bounded drains.
+- Actual isolated CPU encoding was observed with a named progress bar at 10.7%,
+  an accessible stop button, and subsequent successful completion at 100%.
+- Empty destination produced a visible actionable error and left the app usable.
+- Local captures: .impeccable/review/final/queue.jpg, live-active.jpg,
+  live-completion.jpg and validation-error.jpg. Captures are not pushed because
+  they contain local paths. A drag attempt did not establish a narrower viewport;
+  narrow/scaling/high-contrast/Narrator verification is still not approved.
+- GitHub issue #6 remains the explicit accessibility verification gate.

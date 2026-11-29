@@ -1,42 +1,45 @@
 # FFmpeg feature coverage
 
-This ledger separates command access from dedicated visual workflow coverage.
-The installed FFmpeg build and available devices are the capability authority.
+Updated 2026-11-29. Installed-build command access and dedicated workflow coverage
+are separate from validation of every codec/device/server combination.
 
-| Category | Catalog / command access | Visual coverage | Verification |
+| Category | Implemented GUI | Evidence / limits | GitHub |
 |---|---|---|---|
-| Encoder/decoder options | Installed help and workbench | Typed option controls with enum choices | QSV discovery tests; prior CPU/QSV encoding tests |
-| Multi-input/output jobs | Exact ordered arguments | Input/output rows and option scope selection | Argument-order unit tests |
-| Video encoding and remuxing | Full command access | Dedicated forms | Real remux and resize outputs tested |
-| Audio encoding/normalisation | Full command access | Dedicated forms | Argument construction; codec combinations unverified |
-| Video/audio filters | Installed filter help and full graph arguments | Chain fields, resize and overlay forms | Resize output tested; node-graph editor not implemented |
-| Subtitles/images | Full command access | Extract subtitle / thumbnail forms | Thumbnail output tested; subtitle variants unverified |
-| Concatenation | Full command access | ffconcat-list workflow | Argument construction; matching-stream integration pending |
-| HLS/RTMP and protocols | Installed protocol catalog and full arguments | HLS and RTMP forms | No network delivery or server compatibility test |
-| Devices/capture | Installed device catalog and full arguments | Windows desktop and DirectShow forms | Actual capture-device integration pending |
-| Bitstream filters | Installed help and full arguments | Named filter transform form | Codec/container combinations pending |
-| Metadata | Full command access | Title form | Arbitrary metadata editor pending |
-| Pixel/sample/channel formats | Installed catalog and workbench | Typed option controls where advertised | Per-format integration pending |
-| Inspection/analysis | FFmpeg help/workbench; guided FFprobe engine | Catalog | Dedicated FFprobe analysis workspace pending |
-| Complex graphs / scripting | Exact command arguments | Expert graph text | Visual node/connection editor pending |
+| Installed capabilities | Searchable catalog and component help | Reads local build; hardware still needs a device probe | #5 closed |
+| CLI/codec options | Typed controls, enums, flags, stream specifiers, scoped/repeatable values | Irregular help can be overridden as a flag or value; expert workbench preserves exact arguments | #5 closed |
+| Inputs/outputs | Ordered multi-input/output form | Argument-order tests and real mapped multi-output encoding | #1 closed |
+| Complex filters | Node/link form editor, discovered parameter controls, validation, stream maps | Real scale/expression escaping/split/overlay/volume tests; no drag-and-drop canvas | #1 closed |
+| Inspection/metadata | FFprobe summary/format/streams/chapters, arbitrary container/stream tags | Real tag/chapter roundtrip, corrupt input and original preservation tests | #2 closed |
+| Video/container | Encode, trim, remux, resize, pixel format, bitstream filter forms | Real remux/resize/yuv444p/Annex B tests | #5 closed |
+| Audio | Encode/extract, filter chain, loudness, sample format/rate/layout | Real 48k stereo and normalisation outputs | #5 closed |
+| Subtitle/image | Subtitle mux/extract and thumbnail forms | Real subtitle and image outputs | #5 closed |
+| Concatenation | ffconcat-list form | Real concatenated output test; source streams must match for copy mode | #5 closed |
+| Streaming | HLS/RTMP/UDP/SRT forms and installed protocol help | Local HLS and localhost UDP verified; external RTMP/SRT servers untested | #3 closed with limits |
+| Capture | Desktop/DirectShow forms, runtime device enumeration | Windows desktop capture and discovery verified; no camera activated | #3 closed with limits |
+| Recipes/media I/O | Versioned import/export; binary stdin/stdout files | NUT binary roundtrip, no-overwrite output and graceful MP4 stop tests | #4 closed |
+| WinUI UX | Shared-schema validation, bounded events, coalesced progress, isolated test config | Actual active/completion/error interaction captured; scaling/high contrast/Narrator remain open | #6 open |
 
-## Limits
+## Execution model
 
-Dedicated visual coverage is not complete. Typed controls cover advertised AVOptions;
-untyped command flags and build-specific syntax remain available in the workbench.
-Filter parameters require filtergraph syntax rather than top-level encoder options;
-the option builder prevents that incorrect composition. Arbitrary stdin/stdout media
-pipelines and interactive FFmpeg sessions need separate I/O plumbing; the current
-workbench is text/diagnostic oriented. No claim of every-feature visual parity is made.
+Every dedicated job is generated for review in the workbench, not automatically
+executed. Guided quality checks and the manifest apply only to guided jobs. Expert
+jobs can address files, devices and networks and deliberately support FFmpeg's own
+options. Binary stdout writes a new chosen file; stdin reads a chosen file. Normal
+stop asks FFmpeg to finalize, with bounded termination fallback.
 
 ## Verification
 
-72 default tests passed before the latest additional real-media cases. Five opt-in
-real-video integration cases passed: CPU, Intel QSV, remux, resize, and thumbnail.
-WinUI Release build: zero errors/warnings. Originals remain separate from temporary
-integration outputs. Remote streaming and device capture were not executed.
+99 unit/application tests passed in the latest default run; six explicit opt-in
+cases were skipped by default. Five real-media integration cases, plus a separate
+opt-in Windows desktop-capture case, passed when enabled. Additional synthetic
+integration tests cover metadata, graph compilation, formats, recipes, media pipes,
+HLS and localhost UDP. WinUI Release builds cleanly. The full-frame VMAF result in
+prior history is evidence for one source/settings combination, not all encoders.
 
-Current follow-up default suite: 73 tests passed; five opt-in integration cases
-skipped by default and run separately with five passing. WinUI shared defaults now
-have a schema-equivalence unit test. Source review and historical screenshot review
-are recorded in WINUI_REVIEW.md; final visual approval remains outstanding.
+## Remaining gate
+
+https://github.com/SugeethJSA/kaizen/issues/6 tracks actual Windows text scaling,
+high contrast and Narrator plus final independent review. The parent coverage
+tracker https://github.com/SugeethJSA/kaizen/issues/7 remains open until this gate
+has evidence. No claim of tested compatibility with every protocol, codec,
+filter combination or physical device is made.
