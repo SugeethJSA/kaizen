@@ -9,6 +9,41 @@ from dataclasses import asdict
 from pathlib import Path
 
 
+def parse_ui_state(text):
+    """Read ui.json text without trusting it: malformed or non-object data is empty."""
+    try:
+        data = json.loads(text)
+    except (TypeError, ValueError, UnicodeError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def merge_ui_state(data, **changes):
+    """Return a new ui.json dict with changes applied, preserving other keys."""
+    merged = dict(data) if isinstance(data, dict) else {}
+    merged.update(changes)
+    return merged
+
+
+def load_ui_state(path):
+    try:
+        return parse_ui_state(Path(path).read_text(encoding='utf-8'))
+    except (OSError, UnicodeError):
+        return {}
+
+
+def save_ui_state(path, **changes):
+    """Persist one key without dropping the others (e.g. ``introduced``)."""
+    path = Path(path)
+    state = merge_ui_state(load_ui_state(path), **changes)
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(state), encoding='utf-8')
+    except OSError:
+        pass  # preferences are best-effort; the app still works
+    return state
+
+
 def launch(cfg, *, test_hook=None):
     try:
         import gi
@@ -33,10 +68,48 @@ def launch(cfg, *, test_hook=None):
             self.job_rows = {}
             self.job_states = {}
             self.ui_state_path = Path(GLib.get_user_config_dir()) / 'kaizen' / 'ui.json'
-            try:
-                self.introduced = json.loads(self.ui_state_path.read_text()).get('introduced', False)
-            except (OSError, ValueError):
-                self.introduced = False
+            ui_state = load_ui_state(self.ui_state_path)
+            self.introduced = bool(ui_state.get('introduced', False))
+            # Automatic checks are opt-in: no startup network without consent.
+            self.auto_check = bool(ui_state.get('auto_check', False))
+
+        def _read_ui_state(self):
+            return load_ui_state(self.ui_state_path)
+
+        def _save_ui_state(self, **changes):
+            save_ui_state(self.ui_state_path, **changes)
+
+        def _update_checks_allowed(self):
+            return self.auto_check and os.environ.get('KAIZEN_NO_UPDATE_CHECK', '').strip() != '1'
+
+        def set_auto_check(self, enabled):
+            self.auto_check = bool(enabled)
+            self._save_ui_state(auto_check=self.auto_check)
+            if self._update_checks_allowed():
+                GLib.timeout_add_seconds(2, self._run_update_check_once)
+
+        def schedule_update_checks(self):
+            if not self._update_checks_allowed():
+                return
+            GLib.timeout_add_seconds(2, self._run_update_check_once)
+            GLib.timeout_add_seconds(3600, self._periodic_update_check)
+
+        def _periodic_update_check(self):
+            if self._update_checks_allowed():
+                self._run_update_check_once()
+            return True  # keep the hourly timer even if checks are later disabled
+
+        def _run_update_check_once(self):
+            if not self._update_checks_allowed():
+                return False
+            page = getattr(self, 'updates_page', None)
+            is_busy = getattr(page, 'is_busy', None)
+            if callable(is_busy) and is_busy():
+                return False  # never supersede an in-flight apply or its restart notes
+            trigger = getattr(page, 'check_for_updates', None)
+            if callable(trigger):
+                trigger()
+            return False
 
         def do_activate(self):
             if self.get_active_window():
@@ -54,6 +127,7 @@ def launch(cfg, *, test_hook=None):
                 .kaizen-page { padding: 12px; }
                 .kaizen-log { padding: 16px; font-size: 12px; }
                 .kaizen-engine { padding: 20px; }
+                .kaizen-update-error { color: #ff6b6b; }
             """)
             Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
             page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18, margin_top=24, margin_bottom=24, margin_start=24, margin_end=24)
@@ -287,7 +361,7 @@ def launch(cfg, *, test_hook=None):
             sidebar = Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE, valign=Gtk.Align.FILL)
             sidebar.add_css_class('navigation-sidebar')
             nav_rows = {}
-            for name, title in [('queue', 'Videos'), ('destination', 'Destination'), ('tracking', 'Live encoding'), ('settings', 'Settings'), ('capabilities', 'FFmpeg features'), ('workbench', 'FFmpeg workbench'), ('visual-job', 'Visual job builder'), ('workflows', 'Media workflows'), ('inspection', 'Inspect & metadata'), ('graph', 'Filter graph'), ('capture-stream', 'Capture & streaming')]:
+            for name, title in [('queue', 'Videos'), ('destination', 'Destination'), ('tracking', 'Live encoding'), ('settings', 'Settings'), ('updates', 'Updates'), ('capabilities', 'FFmpeg features'), ('workbench', 'FFmpeg workbench'), ('visual-job', 'Visual job builder'), ('workflows', 'Media workflows'), ('inspection', 'Inspect & metadata'), ('graph', 'Filter graph'), ('capture-stream', 'Capture & streaming')]:
                 nav_row = Gtk.ListBoxRow()
                 nav_row.set_child(Gtk.Label(label=title, xalign=0))
                 nav_row.page_name = name
@@ -340,6 +414,12 @@ def launch(cfg, *, test_hook=None):
             catalog_scroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
             catalog_scroll.set_child(build_catalog(cfg.ffmpeg))
             stack.add_titled(catalog_scroll, 'capabilities', 'FFmpeg features')
+            from .update_ui import build_updates
+            self.updates_page = build_updates(
+                auto_check=self.auto_check, on_auto_check_changed=self.set_auto_check)
+            updates_scroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
+            updates_scroll.set_child(self.updates_page)
+            stack.add_titled(updates_scroll, 'updates', 'Updates')
             self.stack = stack
             dest_clamp = Adw.Clamp(maximum_size=800)
             dest_clamp.set_child(destination_page)
@@ -372,20 +452,20 @@ def launch(cfg, *, test_hook=None):
             settings_header = Gtk.Button(icon_name='emblem-system-symbolic', tooltip_text='Settings')
             settings_header.connect('clicked', lambda *_: stack.set_visible_child_name('settings'))
             header.pack_end(settings_header)
+            updates_header = Gtk.Button(label='Updates', tooltip_text='Check for and install updates')
+            updates_header.connect('clicked', lambda *_: stack.set_visible_child_name('updates'))
+            header.pack_end(updates_header)
             stack.set_visible_child_name('queue' if self.introduced else 'welcome')
             layout.append(body)
             GLib.timeout_add(200, self.drain_events)
+            self.schedule_update_checks()
             self.window.set_content(layout)
             self.window.connect('close-request', self.close_requested)
             self.refresh()
             self.window.present()
 
         def complete_intro(self, *_):
-            try:
-                self.ui_state_path.parent.mkdir(parents=True, exist_ok=True)
-                self.ui_state_path.write_text(json.dumps({'introduced': True}))
-            except OSError:
-                pass
+            self._save_ui_state(introduced=True)
             self.stack.set_visible_child_name('queue')
 
         def go_destination(self, *_):

@@ -72,7 +72,7 @@ errors=[]
 def check(app):
     try:
         assert app.read_settings().cpu_bframes == 6
-        for name in ('capabilities','workbench','visual-job','workflows','inspection','graph'):
+        for name in ('capabilities','workbench','visual-job','workflows','inspection','graph','updates'):
             assert app.stack.get_child_by_name(name) is not None
         app.workbench_state['set_arguments'](['-version'])
         app.complete_intro()
