@@ -47,9 +47,11 @@ verified on their respective platforms.
 - Actions → Desktop release → Run workflow builds on demand. Check `publish` only
   when explicitly publishing the manifest's version from main.
 - If a platform fails, no public release is published. Fix it and rerun failed jobs.
-- Assets are uploaded to a draft first, then published together. If upload or
-  publication fails after a draft/tag was created, inspect the draft before retry;
-  the workflow intentionally will not silently replace an existing tag.
+- Assets are uploaded to a draft first, then published together. A retry may resume
+  an existing draft only when its tag points at the exact same commit. Published
+  releases and tags pointing elsewhere cannot be replaced.
+- Fixing malformed previous JSON runs builds only; use a deliberate manual publish
+  or a subsequent version bump after the manifest is valid.
 
 Build dependencies: packaging/requirements.txt pins PyInstaller. Ubuntu/Homebrew/
 Chocolatey provide native GTK/FFmpeg packages. AppImage creation uses the upstream

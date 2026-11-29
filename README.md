@@ -66,6 +66,17 @@ orchestrator runs this; workers never build and never commit.
 See `docs/DESIGN.md` for honest limitations and `docs/DRIFT_REGISTER.md` for
 D-ID status.
 
+## Desktop releases
+
+Update `release.json` with a new `version` and Markdown `release_notes`, then push
+to `main`. GitHub Actions builds a Windows `.exe` installer, Linux `.AppImage`,
+and Intel/Apple Silicon macOS `.dmg` files with bundled runtimes and FFmpeg tools.
+All platform builds must pass before a release is published. The initial manifest
+addition is build-only; subsequent version bumps publish automatically.
+
+See [release instructions](docs/RELEASING.md) for prereleases, manual build-only
+runs, checksums, platform baselines, and the current unsigned signing status.
+
 ## Application regression tests
 
 `python -m pytest -q` runs unit tests and, when the MSYS2 GTK runtime is installed,

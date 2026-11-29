@@ -58,9 +58,12 @@ jobs:
               previous = subprocess.run(['git','show',os.environ['BEFORE_SHA']+':release.json'],capture_output=True,text=True)
               # Initial installation only builds; the next version change publishes.
               if previous.returncode == 0:
-                  old = json.loads(previous.stdout.lstrip('\ufeff'))
                   current = json.loads(Path('release.json').read_text(encoding='utf-8-sig'))
-                  publish = old['version'] != current['version']
+                  try:
+                      old = json.loads(previous.stdout.lstrip('\ufeff'))
+                      publish = old['version'] != current['version']
+                  except (ValueError, KeyError):
+                      publish = False  # Recover from malformed metadata with a build-only run.
           with open(os.environ['GITHUB_OUTPUT'],'a') as output:
               output.write('publish='+str(publish).lower()+'\n')
           PY
@@ -68,10 +71,16 @@ jobs:
         if: steps.trigger.outputs.publish == 'true'
         env:
           RELEASE_TAG: ${{ steps.manifest.outputs.tag }}
+          TARGET_SHA: ${{ github.sha }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           if git rev-parse --verify "refs/tags/$RELEASE_TAG" >/dev/null 2>&1; then
-            echo 'This version already has a tag. Bump release.json instead of replacing it.' >&2
-            exit 1
+            draft="$(gh release view "$RELEASE_TAG" --json isDraft --jq .isDraft 2>/dev/null || true)"
+            target="$(git rev-parse "refs/tags/$RELEASE_TAG^{commit}")"
+            if [ "$draft" != true ] || [ "$target" != "$TARGET_SHA" ]; then
+              echo 'This version already has a tag. Bump release.json instead of replacing it.' >&2
+              exit 1
+            fi
           fi
 
   build:
@@ -209,7 +218,17 @@ jobs:
       - name: Publish only after all platform builds succeed
         shell: bash
         run: |
-          args=("$RELEASE_TAG" --target "$TARGET_SHA" --title "Kaizen $RELEASE_VERSION" --notes-file release-metadata/notes.md --draft)
-          if [ "$PRERELEASE" = true ]; then args+=(--prerelease); fi
-          gh release create "${args[@]}" release-assets/*
+          existing="$(gh release view "$RELEASE_TAG" --json isDraft --jq .isDraft 2>/dev/null || true)"
+          if [ -n "$existing" ]; then
+            if [ "$existing" != true ] || [ "$(git rev-parse "refs/tags/$RELEASE_TAG^{commit}")" != "$TARGET_SHA" ]; then
+              echo 'Refusing to replace a published release or a different commit.' >&2
+              exit 1
+            fi
+            gh release edit "$RELEASE_TAG" --title "Kaizen $RELEASE_VERSION" --notes-file release-metadata/notes.md --prerelease="$PRERELEASE"
+          else
+            args=("$RELEASE_TAG" --target "$TARGET_SHA" --title "Kaizen $RELEASE_VERSION" --notes-file release-metadata/notes.md --draft)
+            if [ "$PRERELEASE" = true ]; then args+=(--prerelease); fi
+            gh release create "${args[@]}"
+          fi
+          gh release upload "$RELEASE_TAG" release-assets/* --clobber
           gh release edit "$RELEASE_TAG" --draft=false
