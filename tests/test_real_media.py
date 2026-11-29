@@ -40,3 +40,23 @@ def test_real_video_encode_progress_and_resume(tmp_path,lane):
     assert run(cfg)==[]
     for source in originals:
         assert (source.stat().st_size,source.stat().st_mtime_ns)==fingerprints[str(source)]
+
+@pytest.mark.parametrize('title,extension,extra', [
+    ('Container · Remux','.mkv',{}),
+    ('Video · Resize','.mp4',{'Width':'160','Height':'-2'}),
+    ('Images · Thumbnail','.png',{'Start':'0'}),
+])
+def test_visual_workflow_real_outputs(tmp_path,title,extension,extra):
+    from kaizen.workflows import WORKFLOWS,compose_workflow
+    source=Path.home()/'Videos'/'untitled.mp4'
+    assert source.exists()
+    clip=tmp_path/'clip.mp4'
+    prepare=subprocess.run(['ffmpeg','-v','error','-i',str(source),'-t','1','-vf','scale=320:-2','-an','-c:v','libx264','-preset','ultrafast',str(clip)],capture_output=True,text=True,timeout=60)
+    assert prepare.returncode==0,prepare.stderr
+    output=tmp_path/('result'+extension)
+    workflow=next(w for w in WORKFLOWS if w.title==title)
+    args=compose_workflow(workflow,{'Input':str(clip),'Output':str(output),**extra})
+    result=subprocess.run(['ffmpeg',*args],capture_output=True,text=True,timeout=60)
+    assert result.returncode==0,result.stderr
+    assert output.stat().st_size>0
+    if title=='Video · Resize': assert probe(output)['width']==160

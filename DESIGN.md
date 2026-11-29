@@ -46,3 +46,16 @@ those jobs explicitly bypass guided queue and quality policies.
 Preserve native keyboard focus, semantic labels and theme contrast. Icon-only
 controls need tooltips. Full Windows text-scaling and high-contrast review remains
 an open verification item; do not infer a pass from successful compilation.
+
+## Confirmed direction and current controls — 2026-11-29
+
+PRODUCT.md now records the user's confirmed power-user direction and both feature
+layers. GTK has a searchable installed capability catalog, an exact JSON argument
+workbench, typed AVOption discovery and an ordered multi-input/output composer.
+The installed build exposes 2,811 unique typed option names to this parser; this
+count is build-specific and does not imply all options have validated workflows.
+Dedicated media forms hand jobs to the workbench for review before execution.
+
+WinUI numeric settings now use bounded NumberBox controls; settings are grouped
+inside native expanders. Common enums use ComboBox controls. CPU/GPU progress bars
+have automation names and use activity mode outside the full-encoding phase.

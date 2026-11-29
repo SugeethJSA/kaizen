@@ -36,3 +36,15 @@ PRODUCT.md init awaits the user's product-direction confirmation.
 49 tests passed; two opt-in real-media tests skipped in the default run. WinUI
 Release build passed with zero warnings/errors. Previous real-media and full-length
 results are historical evidence, not verification of every new workbench operation.
+
+## Follow-up implementation
+
+The confirmed direction is now in PRODUCT.md. Added multi-input/output visual
+composition, typed installed AVOption discovery, and 18 media workflow forms.
+Five real-media integration cases passed, including new remux/resize/thumbnail jobs.
+
+WinUI follow-up includes grouped settings, shared defaults with a schema regression
+test, bounded numeric fields, named progress bars, phase-aware progress and ETA,
+terminal progress cleanup, live stop/status controls, and batched UI event/log
+updates. Refer to WINUI_REVIEW.md for the independent review and remaining gaps.
+Older unresolved findings above are historical and should be read with this update.

@@ -85,3 +85,19 @@ CPU x265 and Intel QSV, progress events, HEVC outputs, atomic publishing and res
 They verify the originals' size and modification time remain unchanged. QSV checks
 skip when that hardware encoder is unavailable. They do not assess full-length
 quality or long-duration thermal stability.
+
+## Full FFmpeg access and visual workflows
+
+The GTK sidebar now includes **FFmpeg features**, **FFmpeg workbench**, **Visual job
+builder**, and **Media workflows**. The catalog reads your installed build; the
+workbench runs exact JSON argument arrays with diagnostics and stop controls.
+The visual builder supports multiple inputs/outputs and typed component options,
+with explicit global/input/output scope. Media workflow forms produce reviewable
+jobs for common video, audio, subtitle, image, container, streaming and capture tasks.
+Generated jobs do not run until Run FFmpeg is selected in the workbench.
+
+See `docs/FFMPEG_COVERAGE.md` for the distinction between command access, dedicated
+visual controls and actual integration verification. Complex graphs still use
+filtergraph text, and device/protocol support depends on the installed build and
+runtime environment. The guided quality/manifest policies do not apply to expert
+workbench jobs.

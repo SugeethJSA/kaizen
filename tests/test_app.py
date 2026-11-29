@@ -114,3 +114,9 @@ def test_vmaf_resolves_paths_before_changing_directory(monkeypatch, tmp_path):
     monkeypatch.setattr(quality.subprocess, 'run', execute)
     assert quality.measure_vmaf(Config(), 'source.mp4', 'encoded.mp4', 0, 10) == 94
     assert captured['inputs'] == [str(tmp_path/'source.mp4'), str(tmp_path/'encoded.mp4')]
+
+
+def test_winui_defaults_match_backend_schema():
+    from dataclasses import asdict
+    defaults=json.loads((Path(__file__).resolve().parents[1]/'desktop'/'default-config.json').read_text())
+    assert defaults==asdict(Config())
